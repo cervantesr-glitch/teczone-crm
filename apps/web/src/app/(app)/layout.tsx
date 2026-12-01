@@ -4,6 +4,7 @@ import { ROLE_LABELS } from '@teczone/shared';
 import {
   Building,
   Building2,
+  ChartNoAxesCombined,
   FileSignature,
   FileText,
   HandCoins,
@@ -25,7 +26,7 @@ import globo from '@/assets/globo.png';
 import { LoadingPage } from '@/components/ui';
 import { api } from '@/lib/api';
 import { initials } from '@/lib/format';
-import { canManageCompanies, canSeeAccounts, canSeeCommissions, canSeeLeads, canSeeOpportunities, canSeeProducts, canSeeQuotes, isAdmin } from '@/lib/permissions';
+import { canManageCompanies, canSeeAccounts, canSeeCommissions, canSeeLeads, canSeeOpportunities, canSeeProductivity, canSeeProducts, canSeeQuotes, isAdmin } from '@/lib/permissions';
 import { SessionContext } from '@/lib/session';
 import type { SessionUser } from '@/lib/types';
 
@@ -58,6 +59,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
   {
     title: 'Herramientas',
     items: [
+      { href: '/productividad', label: 'Productividad', icon: ChartNoAxesCombined, ready: true, show: canSeeProductivity },
       { href: '/cobranza', label: 'Cobranza y comisiones', icon: HandCoins, ready: true, show: canSeeCommissions },
       { href: '/perfil', label: 'Mi perfil y firma', icon: UserCircle, ready: true },
     ],

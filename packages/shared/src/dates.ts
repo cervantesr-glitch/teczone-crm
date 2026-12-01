@@ -47,6 +47,11 @@ export function mxPeriodStarts(now: Date = new Date()) {
   };
 }
 
+// Inicio de un mes en Ciudad de México como instante; el mes 13 es enero del año siguiente.
+export function mxMonthStart(year: number, month: number) {
+  return month > 12 ? mxMidnight(year + 1, month - 12) : mxMidnight(year, month);
+}
+
 // Medianoche del día 1 del mes en Ciudad de México; respeta el desfase vigente en esa fecha.
 function mxMidnight(year: number, month: number) {
   const guess = Date.UTC(year, month - 1, 1);
