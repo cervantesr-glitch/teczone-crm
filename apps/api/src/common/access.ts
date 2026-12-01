@@ -58,3 +58,9 @@ export const COMMISSION_READ_ROLES: Role[] = ['ADMIN', 'DIRECCION', 'GERENTE_COM
 export const COMMISSION_FULL_ROLES: Role[] = ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR'];
 export const PAYMENT_REGISTER_ROLES: Role[] = QUOTE_APPROVER_ROLES;
 export const COMMISSION_SETTINGS_ROLES: Role[] = QUOTE_SETTINGS_ROLES;
+
+// Tablero de productividad (FR-16): los ejecutivos ven solo sus indicadores; gerencia, supervisión y
+// dirección ven a todo el equipo. La meta mensual de cada vendedor la fija la gerencia.
+export const PRODUCTIVITY_READ_ROLES: Role[] = COMMISSION_READ_ROLES;
+export const PRODUCTIVITY_FULL_ROLES: Role[] = COMMISSION_FULL_ROLES;
+export const SALES_TARGET_ROLES: Role[] = QUOTE_SETTINGS_ROLES;

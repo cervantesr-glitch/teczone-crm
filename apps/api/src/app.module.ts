@@ -14,6 +14,7 @@ import { HealthController } from './health.controller';
 import { LeadsModule } from './leads/leads.module';
 import { OpportunitiesModule } from './opportunities/opportunities.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProductivityModule } from './productivity/productivity.module';
 import { ProductsModule } from './products/products.module';
 import { ProfileModule } from './profile/profile.module';
 import { QuotesModule } from './quotes/quotes.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     ProfileModule,
     QuotesModule,
     CommissionsModule,
+    ProductivityModule,
   ],
   controllers: [HealthController],
   providers: [

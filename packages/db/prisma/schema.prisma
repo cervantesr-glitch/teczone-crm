@@ -57,6 +57,8 @@ model User {
   approvedVersions   QuoteVersion[]            @relation("QuoteVersionApprover")
   quoteStatusChanges QuoteStatusHistory[]
   defaultCompany     Company?                  @relation("UserDefaultCompany", fields: [defaultCompanyId], references: [id], onDelete: Restrict)
+  salesTargets       SalesTarget[]             @relation("SalesTargetSeller")
+  editedSalesTargets SalesTarget[]             @relation("SalesTargetEditor")
 
   @@index([defaultCompanyId])
   @@map("users")
@@ -598,6 +600,27 @@ model QuoteStatusHistory {
 
   @@index([quoteId, createdAt])
   @@map("quote_status_history")
+}
+
+// Meta mensual de ventas por vendedor (FR-16). La fija la gerencia y rige desde su mes hasta que
+// se capture otra; los meses sin registro usan la meta anterior más reciente.
+model SalesTarget {
+  id          String   @id @default(uuid()) @db.Char(36)
+  userId      String   @map("user_id") @db.Char(36)
+  year        Int
+  month       Int
+  // Ventas sin IVA en MXN.
+  amountMxn   Decimal  @map("amount_mxn") @db.Decimal(14, 2)
+  updatedById String   @map("updated_by_id") @db.Char(36)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user      User @relation("SalesTargetSeller", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy User @relation("SalesTargetEditor", fields: [updatedById], references: [id])
+
+  @@unique([userId, year, month])
+  @@index([updatedById])
+  @@map("sales_targets")
 }
 
 // Parámetros editables por usuarios autorizados (NFR-08). Cada versión copia los que usó.

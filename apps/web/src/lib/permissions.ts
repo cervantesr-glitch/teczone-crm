@@ -44,3 +44,7 @@ export const canSeeCommissions = (u: SessionUser | null) =>
 export const canSeeAllCommissions = (u: SessionUser | null) => has(u, ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR']);
 export const canRegisterPayments = isManager;
 export const canEditCommissionSettings = isCommercialManager;
+// Tablero de productividad (apps/api/src/common/access.ts): ejecutivos ven lo propio; gerencia,
+// supervisión y dirección al equipo. La meta mensual la fija la gerencia.
+export const canSeeProductivity = canSeeCommissions;
+export const canEditSalesTargets = isCommercialManager;
