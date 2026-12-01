@@ -51,3 +51,10 @@ export const PRODUCT_WRITE_ROLES: Role[] = ['ADMIN', 'GERENTE_COMERCIAL', 'COMPR
 // ejecutivos usan la asignada.
 export const COMPANY_MANAGE_ROLES: Role[] = ['ADMIN', 'GERENTE_COMERCIAL'];
 export const COMPANY_PICK_ROLES: Role[] = ['ADMIN', 'GERENTE_COMERCIAL', 'SUPERVISOR'];
+
+// Cobranza y comisiones: los ejecutivos ven solo lo propio; gerencia, supervisión y dirección
+// ven todo. Registrar el pago es de gerencia y supervisión; el % de comisión lo fija la gerencia.
+export const COMMISSION_READ_ROLES: Role[] = ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR', 'EJECUTIVO_PYME', 'EJECUTIVO_TECH'];
+export const COMMISSION_FULL_ROLES: Role[] = ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR'];
+export const PAYMENT_REGISTER_ROLES: Role[] = QUOTE_APPROVER_ROLES;
+export const COMMISSION_SETTINGS_ROLES: Role[] = QUOTE_SETTINGS_ROLES;

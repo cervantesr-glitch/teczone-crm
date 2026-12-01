@@ -13,6 +13,7 @@ export const QUOTE_STATUSES = [
   'ACEPTADA',
   'RECHAZADA',
   'VENCIDA',
+  'FACTURADO',
 ] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 
@@ -25,6 +26,7 @@ export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
   ACEPTADA: 'Aceptada',
   RECHAZADA: 'Rechazada',
   VENCIDA: 'Vencida',
+  FACTURADO: 'Facturado',
 };
 
 // Cotización activa: requiere responsable y próxima acción (RN-05).
@@ -50,10 +52,10 @@ export const REVISABLE_QUOTE_STATUSES: readonly QuoteStatus[] = [
 export const formatQuoteFolio = (n: number, version?: number) =>
   `COT-${String(n).padStart(6, '0')}${version ? ` v${version}` : ''}`;
 
+// El IVA ya no es un parámetro general: cada empresa emisora define el suyo (8% o 16%).
 export interface QuoteSettings {
   minMarginPct: number;
   validityDays: number;
-  taxRate: number;
   // TC de referencia MXN por USD; cada versión fija el suyo (riesgo "Costos/TC desactualizados").
   usdExchangeRate: number;
   terms: string;
@@ -62,7 +64,6 @@ export interface QuoteSettings {
 export const DEFAULT_QUOTE_SETTINGS: QuoteSettings = {
   minMarginPct: 15,
   validityDays: 15,
-  taxRate: 16,
   usdExchangeRate: 18.5,
   terms: [
     'Precios sujetos a disponibilidad del fabricante al momento de la orden de compra.',
@@ -220,9 +221,19 @@ export const quoteOutcomeSchema = z
 export const quoteSettingsSchema = z.object({
   minMarginPct: z.number().min(0).max(100),
   validityDays: z.number().int().min(1).max(365),
-  taxRate: z.number().min(0).max(100),
   usdExchangeRate: z.number().positive().max(1000),
   terms: z.string().trim().max(10000),
+});
+
+// Facturado: exige el número de factura del sistema de facturación (trazabilidad).
+export const INVOICEABLE_QUOTE_STATUSES: readonly QuoteStatus[] = ['ACEPTADA'];
+export const invoiceQuoteSchema = z.object({
+  invoiceNumber: z
+    .string({ required_error: 'Escribe el número de factura' })
+    .trim()
+    .min(1, 'Escribe el número de factura')
+    .max(40, 'El número de factura admite hasta 40 caracteres'),
+  comment: text(2000),
 });
 
 export const quoteListQuerySchema = z.object({
@@ -245,13 +256,14 @@ export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
 export type SendQuoteInput = z.infer<typeof sendQuoteSchema>;
 export type QuoteOutcomeInput = z.infer<typeof quoteOutcomeSchema>;
 export type QuoteListQuery = z.infer<typeof quoteListQuerySchema>;
+export type InvoiceQuoteInput = z.infer<typeof invoiceQuoteSchema>;
 
 // Resultado de cotizaciones para el tablero de inicio (FR-10, RN-10; fórmulas por confirmar en D15).
-// Ganada = cotización Aceptada; perdida = Rechazada. Las vencidas no cuentan como perdidas y una
+// Ganada = cotización Aceptada o Facturada; perdida = Rechazada. Las vencidas no cuentan como perdidas y una
 // versión nueva reabre la cotización, así que deja de contar. El periodo se toma de la fecha de
 // cierre real (closedAt) en hora de Ciudad de México. El importe es el subtotal sin IVA de la
 // versión vigente; las de USD se convierten a MXN con el tipo de cambio guardado en esa versión.
-export const WON_QUOTE_STATUS = 'ACEPTADA' satisfies QuoteStatus;
+export const WON_QUOTE_STATUSES: readonly QuoteStatus[] = ['ACEPTADA', 'FACTURADO'];
 export const LOST_QUOTE_STATUS = 'RECHAZADA' satisfies QuoteStatus;
 
 export interface ClosedQuoteRow {
@@ -279,7 +291,7 @@ export function summarizeQuoteResults(rows: ClosedQuoteRow[], now: Date = new Da
   const empty = () => ({ year: { count: 0, amountMxn: 0 }, month: { count: 0, amountMxn: 0 } });
   const summary: QuoteResultsSummary = { year, month, won: empty(), lost: empty() };
   for (const r of rows) {
-    const bucket = r.status === WON_QUOTE_STATUS ? summary.won : r.status === LOST_QUOTE_STATUS ? summary.lost : null;
+    const bucket = WON_QUOTE_STATUSES.includes(r.status) ? summary.won : r.status === LOST_QUOTE_STATUS ? summary.lost : null;
     if (!bucket || r.closedAt < yearStart || r.closedAt >= nextYearStart) continue;
     const amount = r.currency === 'USD' ? r.subtotal * r.exchangeRate : r.subtotal;
     const periods = r.closedAt >= monthStart ? [bucket.year, bucket.month] : [bucket.year];

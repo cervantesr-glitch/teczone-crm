@@ -33,6 +33,11 @@ model User {
   lastLoginAt  DateTime? @map("last_login_at")
   // Empresa con la que cotiza por omisión; la asigna la gerencia.
   defaultCompanyId String? @map("default_company_id") @db.Char(36)
+  // Firma autógrafa digitalizada (PNG o JPG) que se imprime al pie de sus cotizaciones.
+  signature     Bytes?    @db.MediumBlob
+  signatureMime String?   @map("signature_mime") @db.VarChar(40)
+  // % de comisión propio; vacío usa el general. La política de comisiones está por definir.
+  commissionPct Decimal?  @map("commission_pct") @db.Decimal(5, 2)
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
@@ -47,6 +52,7 @@ model User {
   ownedOpportunities Opportunity[]             @relation("OpportunityOwner")
   stageChanges       OpportunityStageHistory[]
   ownedQuotes        Quote[]                   @relation("QuoteOwner")
+  registeredPayments Quote[]                   @relation("QuotePaymentRegistrar")
   quoteVersions      QuoteVersion[]            @relation("QuoteVersionCreator")
   approvedVersions   QuoteVersion[]            @relation("QuoteVersionApprover")
   quoteStatusChanges QuoteStatusHistory[]
@@ -432,6 +438,8 @@ model Company {
   website    String?
   logo       Bytes?   @db.MediumBlob
   logoMime   String?  @map("logo_mime") @db.VarChar(40)
+  // % de IVA para ventas (8% región fronteriza o 16% general).
+  salesTaxRate Decimal @default(16) @map("sales_tax_rate") @db.Decimal(5, 2)
   active     Boolean  @default(true)
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
@@ -473,6 +481,7 @@ enum QuoteStatus {
   ACEPTADA
   RECHAZADA
   VENCIDA
+  FACTURADO
 }
 
 model Quote {
@@ -487,6 +496,12 @@ model Quote {
   rejectedReason String?     @map("rejected_reason") @db.Text
   sentAt         DateTime?   @map("sent_at")
   closedAt       DateTime?   @map("closed_at")
+  // Trazabilidad con el sistema de facturación.
+  invoiceNumber  String?     @map("invoice_number") @db.VarChar(40)
+  invoicedAt     DateTime?   @map("invoiced_at")
+  // Cobranza: fecha en que el cliente pagó la factura (solo día).
+  paidAt         DateTime?   @map("paid_at") @db.Date
+  paymentRegisteredById String? @map("payment_registered_by_id") @db.Char(36)
   createdById    String      @map("created_by_id") @db.Char(36)
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
@@ -496,12 +511,16 @@ model Quote {
   company       Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contact       Contact?             @relation(fields: [contactId], references: [id])
   owner         User                 @relation("QuoteOwner", fields: [ownerId], references: [id])
+  paymentRegisteredBy User?          @relation("QuotePaymentRegistrar", fields: [paymentRegisteredById], references: [id])
   versions      QuoteVersion[]
   statusHistory QuoteStatusHistory[]
 
   @@index([opportunityId])
   @@index([companyId])
   @@index([ownerId, status])
+  @@index([companyId, invoiceNumber])
+  @@index([status, paidAt])
+  @@index([paymentRegisteredById])
   @@map("quotes")
 }
 

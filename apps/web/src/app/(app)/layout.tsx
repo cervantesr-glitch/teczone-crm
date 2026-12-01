@@ -6,11 +6,13 @@ import {
   Building2,
   FileSignature,
   FileText,
+  HandCoins,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
   Target,
+  UserCircle,
   UserPlus,
   Users,
   X,
@@ -23,7 +25,7 @@ import globo from '@/assets/globo.png';
 import { LoadingPage } from '@/components/ui';
 import { api } from '@/lib/api';
 import { initials } from '@/lib/format';
-import { canManageCompanies, canSeeAccounts, canSeeLeads, canSeeOpportunities, canSeeProducts, canSeeQuotes, isAdmin } from '@/lib/permissions';
+import { canManageCompanies, canSeeAccounts, canSeeCommissions, canSeeLeads, canSeeOpportunities, canSeeProducts, canSeeQuotes, isAdmin } from '@/lib/permissions';
 import { SessionContext } from '@/lib/session';
 import type { SessionUser } from '@/lib/types';
 
@@ -51,6 +53,13 @@ const NAV: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: '/cuentas', label: 'Cuentas', icon: Building2, ready: true, show: canSeeAccounts },
       { href: '/contratos', label: 'Contratos de servicio', icon: FileSignature, ready: false },
+    ],
+  },
+  {
+    title: 'Herramientas',
+    items: [
+      { href: '/cobranza', label: 'Cobranza y comisiones', icon: HandCoins, ready: true, show: canSeeCommissions },
+      { href: '/perfil', label: 'Mi perfil y firma', icon: UserCircle, ready: true },
     ],
   },
   {
@@ -153,12 +162,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white">
             {initials(user.name)}
           </span>
-          <div className="min-w-0 flex-1">
+          <Link href="/perfil" className="min-w-0 flex-1" title="Mi perfil y firma">
             <div className="truncate text-sm font-medium text-white">{user.name}</div>
             <div className="truncate text-xs text-slate-400" title={user.roles.map((r) => ROLE_LABELS[r]).join(', ')}>
               {user.roles.map((r) => ROLE_LABELS[r]).join(', ')}
             </div>
-          </div>
+          </Link>
           <button
             onClick={logout}
             title="Cerrar sesión"

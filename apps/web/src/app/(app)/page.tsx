@@ -179,7 +179,7 @@ export default function HomePage() {
             icon={Trophy}
             tone="good"
             href="/cotizaciones"
-            hint="Cotizaciones aceptadas, sin IVA, en MXN"
+            hint="Cotizaciones aceptadas o facturadas, sin IVA, en MXN"
           />
         )}
         {canSeeQuotes(user) && (

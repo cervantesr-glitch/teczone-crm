@@ -37,3 +37,10 @@ export const canWriteProducts = (u: SessionUser | null) => has(u, ['ADMIN', 'GER
 export const canManageCompanies = isCommercialManager;
 export const canPickQuoteCompany = isManager;
 export const canEditQuoteSettings = isCommercialManager;
+// Cobranza y comisiones (apps/api/src/common/access.ts): ejecutivos ven lo propio; gerencia,
+// supervisión y dirección todo. Registrar pagos: gerencia y supervisión. % de comisión: gerencia.
+export const canSeeCommissions = (u: SessionUser | null) =>
+  has(u, ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR', 'EJECUTIVO_PYME', 'EJECUTIVO_TECH']);
+export const canSeeAllCommissions = (u: SessionUser | null) => has(u, ['ADMIN', 'DIRECCION', 'GERENTE_COMERCIAL', 'SUPERVISOR']);
+export const canRegisterPayments = isManager;
+export const canEditCommissionSettings = isCommercialManager;

@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import {
   createActivitySchema,
   createQuoteSchema,
+  invoiceQuoteSchema,
   quoteCommentSchema,
   quoteDraftSchema,
   quoteListQuerySchema,
@@ -11,6 +12,7 @@ import {
   sendQuoteSchema,
   type CreateActivityInput,
   type CreateQuoteInput,
+  type InvoiceQuoteInput,
   type QuoteDraftInput,
   type QuoteListQuery,
   type QuoteOutcomeInput,
@@ -57,6 +59,14 @@ export class QuotesController {
       'Content-Disposition': `inline; filename="${filename}"`,
       'Content-Length': String(buffer.length),
     });
+    res.end(buffer);
+  }
+
+  // Firma del responsable para la vista de la cotización.
+  @Get(':id/signature')
+  async signature(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const { buffer, mime } = await this.quotes.ownerSignature(id, user);
+    res.set({ 'Content-Type': mime, 'Content-Length': String(buffer.length), 'Cache-Control': 'private, no-cache' });
     res.end(buffer);
   }
 
@@ -125,6 +135,18 @@ export class QuotesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.quotes.outcome(id, body, user);
+  }
+
+  // Estatus Facturado: exige el número de factura.
+  @Roles(...QUOTE_WRITE_ROLES)
+  @Post(':id/invoice')
+  @HttpCode(200)
+  invoice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(invoiceQuoteSchema)) body: InvoiceQuoteInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.quotes.invoice(id, body, user);
   }
 
   @Roles(...QUOTE_WRITE_ROLES)

@@ -9,6 +9,7 @@ import {
 import type { Company, Prisma } from '@teczone/db';
 import type { AuthUser } from '../auth/types';
 import { COMPANY_PICK_ROLES, hasAnyRole, QUOTE_WRITE_ROLES } from '../common/access';
+import { decodeImageDataUrl } from '../common/image';
 import { PrismaService } from '../prisma/prisma.service';
 
 // Todo menos el logo, que se sirve aparte.
@@ -23,6 +24,7 @@ const publicSelect = {
   phone: true,
   email: true,
   website: true,
+  salesTaxRate: true,
   active: true,
   logoMime: true,
   createdAt: true,
@@ -82,14 +84,7 @@ export class CompaniesService {
 
   async setLogo(id: string, dataUrl: string, actor: AuthUser) {
     await this.find(id);
-    const [, mime, base64] = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(dataUrl) ?? [];
-    if (!mime || !base64) throw new BadRequestException('El logo debe ser PNG o JPG');
-    const logo = Buffer.from(base64, 'base64');
-    if (logo.length > COMPANY_LOGO_MAX_BYTES) throw new BadRequestException('El logo debe pesar menos de 1 MB');
-    // Firma del archivo: evita guardar algo que no es imagen aunque diga serlo.
-    const png = logo.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    const jpg = logo[0] === 0xff && logo[1] === 0xd8 && logo[2] === 0xff;
-    if (!(mime === 'image/png' ? png : jpg)) throw new BadRequestException('El archivo no es una imagen PNG o JPG válida');
+    const { buffer: logo, mime } = decodeImageDataUrl(dataUrl, COMPANY_LOGO_MAX_BYTES, 'El logo', '1 MB');
     await this.prisma.company.update({ where: { id }, data: { logo, logoMime: mime } });
     await this.audit(id, 'update', actor, { logo: mime });
   }
