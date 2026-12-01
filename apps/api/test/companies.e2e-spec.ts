@@ -97,7 +97,7 @@ describe('Empresas emisoras (e2e)', () => {
     await api()
       .put('/api/settings/quotes')
       .set('Cookie', supervisor)
-      .send({ minMarginPct: 1, validityDays: 15, taxRate: 16, usdExchangeRate: 18, terms: '' })
+      .send({ minMarginPct: 1, validityDays: 15, usdExchangeRate: 18, terms: '' })
       .expect(403);
   });
 

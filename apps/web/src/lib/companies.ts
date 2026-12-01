@@ -11,6 +11,7 @@ export interface Company {
   phone: string | null;
   email: string | null;
   website: string | null;
+  salesTaxRate: string;
   active: boolean;
   hasLogo: boolean;
   quoteCount: number;

@@ -27,6 +27,11 @@ export const TAX_REGIMES = [
   '626 Régimen Simplificado de Confianza',
 ] as const;
 
+// % de IVA para ventas que puede usar una empresa: 16% general u 8% de la región fronteriza.
+export const SALES_TAX_RATES = [16, 8] as const;
+export type SalesTaxRate = (typeof SALES_TAX_RATES)[number];
+export const DEFAULT_SALES_TAX_RATE: SalesTaxRate = 16;
+
 // Datos de la empresa que se imprimen en la cotización.
 export interface CompanyProfile {
   name: string;
@@ -89,6 +94,10 @@ export const companySchema = z.object({
     .transform((v) => (v ? v : null))
     .refine((v) => v === null || z.string().email().safeParse(v).success, 'Correo inválido'),
   website: optional(191),
+  salesTaxRate: z
+    .number({ invalid_type_error: 'Elige el % de IVA' })
+    .refine((v) => (SALES_TAX_RATES as readonly number[]).includes(v), 'El IVA para ventas debe ser 8% o 16%')
+    .optional(),
   active: z.boolean().optional(),
 });
 export const updateCompanySchema = companySchema.partial();
@@ -102,6 +111,17 @@ export const companyLogoSchema = z.object({
     .max(Math.ceil((COMPANY_LOGO_MAX_BYTES * 4) / 3) + 100, 'El logo debe pesar menos de 1 MB')
     .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'El logo debe ser PNG o JPG'),
 });
+
+// Firma del vendedor en data URL (PNG o JPG), hasta 500 KB; se imprime al pie de sus cotizaciones.
+export const SIGNATURE_MAX_BYTES = 500_000;
+export const SIGNATURE_TYPES = ['image/png', 'image/jpeg'] as const;
+export const signatureSchema = z.object({
+  dataUrl: z
+    .string()
+    .max(Math.ceil((SIGNATURE_MAX_BYTES * 4) / 3) + 100, 'La firma debe pesar menos de 500 KB')
+    .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'La firma debe ser una imagen PNG o JPG'),
+});
+export type SignatureInput = z.infer<typeof signatureSchema>;
 
 export const defaultCompanySchema = z.object({ companyId: z.string().uuid().nullable() });
 

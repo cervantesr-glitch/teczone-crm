@@ -6,6 +6,7 @@ import {
   MAX_LINE_MARGIN_PCT,
   marginFromPrice,
   priceFromMargin,
+  INVOICEABLE_QUOTE_STATUSES,
   QUOTE_STATUS_LABELS,
   REVISABLE_QUOTE_STATUSES,
 } from '@teczone/shared';
@@ -112,7 +113,7 @@ export default function QuotePage() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [modal, setModal] = useState<'send' | 'accept' | 'reject' | 'approve' | 'return' | null>(null);
+  const [modal, setModal] = useState<'send' | 'accept' | 'reject' | 'approve' | 'return' | 'invoice' | null>(null);
 
   const apply = useCallback((q: QuoteDetail) => {
     setQuote(q);
@@ -215,6 +216,7 @@ export default function QuotePage() {
           </Link>{' '}
           · Cotiza: {quote.company.name} · Responsable: {quote.owner.name}
           {quote.sentAt && ` · Primer envío ${formatDate(quote.sentAt)}`}
+          {quote.invoiceNumber && ` · Factura ${quote.invoiceNumber}`}
         </p>
       </div>
 
@@ -263,6 +265,16 @@ export default function QuotePage() {
           {editable && ['ENVIADA', 'EN_NEGOCIACION', 'VENCIDA'].includes(quote.status) && (
             <Button variant="secondary" onClick={() => setModal('reject')}>
               Rechazada
+            </Button>
+          )}
+          {editable && INVOICEABLE_QUOTE_STATUSES.includes(quote.status) && (
+            <Button className="bg-teal-600 hover:bg-teal-700" onClick={() => setModal('invoice')}>
+              Facturado
+            </Button>
+          )}
+          {editable && quote.status === 'FACTURADO' && !quote.paidAt && (
+            <Button variant="secondary" onClick={() => setModal('invoice')}>
+              Corregir número de factura
             </Button>
           )}
           {editable && REVISABLE_QUOTE_STATUSES.includes(quote.status) && (
@@ -328,7 +340,7 @@ export default function QuotePage() {
             {quote.statusHistory.map((h) => (
               <li key={h.id}>
                 <span className="font-medium">
-                  {h.fromStatus ? `${QUOTE_STATUS_LABELS[h.fromStatus]} → ` : ''}
+                  {h.fromStatus && h.fromStatus !== h.toStatus ? `${QUOTE_STATUS_LABELS[h.fromStatus]} → ` : ''}
                   {QUOTE_STATUS_LABELS[h.toStatus]}
                 </span>{' '}
                 <span className="text-slate-500">v{h.versionNumber}</span>
@@ -349,6 +361,14 @@ export default function QuotePage() {
           opportunityOpen={!quote.opportunity.closedAt}
           onClose={() => setModal(null)}
           onConfirm={(body) => run('/outcome', { status: 'ACEPTADA', ...body })}
+        />
+      )}
+      {modal === 'invoice' && (
+        <InvoiceModal
+          busy={busy}
+          current={quote.invoiceNumber}
+          onClose={() => setModal(null)}
+          onConfirm={(body) => run('/invoice', body)}
         />
       )}
       {modal === 'reject' && (
@@ -397,7 +417,12 @@ function StatusBanner({ quote, current }: { quote: QuoteDetail; current: QuoteVe
       : 'Lista para enviar al cliente.',
     VENCIDA: 'Pasó la vigencia. Crea una versión nueva para actualizar precios y vigencia.',
     RECHAZADA: `Rechazada${quote.rejectedReason ? `: ${quote.rejectedReason}` : ''}.`,
-    ACEPTADA: `Aceptada el ${formatDate(quote.closedAt)}.`,
+    ACEPTADA: `Aceptada el ${formatDate(quote.closedAt)}. Cuando se emita la factura, márcala como Facturado con su número.`,
+    FACTURADO: `Facturada con la factura ${quote.invoiceNumber ?? '—'} (registrada el ${formatDate(quote.invoicedAt)}). ${
+      quote.paidAt
+        ? `Pagada el ${formatDay(quote.paidAt)}${quote.paymentRegisteredBy ? `, registrado por ${quote.paymentRegisteredBy.name}` : ''}.`
+        : 'Pago pendiente: se registra en Cobranza y comisiones.'
+    }`,
   };
   const msg = messages[quote.status];
   if (!msg) return null;
@@ -406,6 +431,8 @@ function StatusBanner({ quote, current }: { quote: QuoteDetail; current: QuoteVe
       ? 'bg-amber-50 text-amber-800'
       : quote.status === 'ACEPTADA'
         ? 'bg-emerald-50 text-emerald-800'
+        : quote.status === 'FACTURADO'
+          ? 'bg-teal-50 text-teal-800'
         : 'bg-slate-100 text-slate-700';
   return <p className={`rounded-md px-3 py-2 text-sm ${tone}`}>{msg}</p>;
 }
@@ -534,7 +561,26 @@ function VersionView({ quote, version }: { quote: QuoteDetail; version: QuoteVer
           taxRate={Number(version.taxRate)}
         />
       </div>
+      <SellerSignature quote={quote} />
     </Card>
+  );
+}
+
+// Firma del ejecutivo responsable, como sale al pie del PDF.
+function SellerSignature({ quote }: { quote: QuoteDetail }) {
+  return (
+    <div className="mt-6 flex flex-col items-center border-t border-slate-100 pt-4 text-center">
+      <div className="text-xs text-slate-500">Atentamente</div>
+      <div className="flex h-16 w-56 items-end justify-center">
+        {quote.owner.hasSignature ? (
+          <img src={`/api/quotes/${quote.id}/signature`} alt={`Firma de ${quote.owner.name}`} className="max-h-16 max-w-56 object-contain" />
+        ) : (
+          <span className="pb-1 text-xs text-amber-700">Sin firma registrada (se sube en Mi perfil)</span>
+        )}
+      </div>
+      <div className="w-56 border-t border-slate-400 pt-1 text-sm font-semibold">{quote.owner.name}</div>
+      <div className="text-xs text-slate-500">Ejecutivo de ventas</div>
+    </div>
   );
 }
 
@@ -572,7 +618,8 @@ function Editor({
       .slice(0, 8);
   }, [products, search]);
 
-  const taxRate = Number(version.taxRate);
+  // El IVA lo define la empresa que cotiza (8% o 16%).
+  const taxRate = Number(companies.find((c) => c.id === draft.companyId)?.salesTaxRate ?? quote.company.salesTaxRate);
   const totals = computeQuoteTotals(draft.lines.map(numericLine), taxRate);
   const rate = Number(draft.exchangeRate) || 1;
 
@@ -826,6 +873,7 @@ function Editor({
           taxRate={taxRate}
         />
       </div>
+      <SellerSignature quote={quote} />
     </Card>
   );
 }
@@ -1014,6 +1062,48 @@ function AcceptModal({
           </Button>
           <Button disabled={busy} onClick={() => onConfirm({ comment: comment || null, winOpportunity: win })}>
             Confirmar aceptación
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function InvoiceModal({
+  busy,
+  current,
+  onClose,
+  onConfirm,
+}: {
+  busy: boolean;
+  current: string | null;
+  onClose: () => void;
+  onConfirm: (body: { invoiceNumber: string; comment: string | null }) => void;
+}) {
+  const [invoiceNumber, setInvoiceNumber] = useState(current ?? '');
+  const [comment, setComment] = useState('');
+  return (
+    <Modal
+      title={current ? 'Corregir número de factura' : 'Cotización facturada'}
+      description="El número de factura da trazabilidad con el sistema de facturación."
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <Field label="Número de factura *" hint="Serie y folio tal como aparecen en el sistema de facturación, p. ej. A-1234">
+          <Input value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} maxLength={40} autoFocus />
+        </Field>
+        <Field label="Comentario (opcional)">
+          <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            disabled={busy || !invoiceNumber.trim()}
+            onClick={() => onConfirm({ invoiceNumber: invoiceNumber.trim(), comment: comment.trim() || null })}
+          >
+            {current ? 'Guardar número' : 'Marcar facturado'}
           </Button>
         </div>
       </div>

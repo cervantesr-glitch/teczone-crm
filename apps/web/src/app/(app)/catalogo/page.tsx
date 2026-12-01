@@ -276,7 +276,7 @@ function QuoteSettingsCard() {
 
   if (!form) return error ? <ErrorText>{error}</ErrorText> : null;
 
-  const num = (k: 'minMarginPct' | 'validityDays' | 'taxRate' | 'usdExchangeRate') => (e: { target: { value: string } }) => {
+  const num = (k: 'minMarginPct' | 'validityDays' | 'usdExchangeRate') => (e: { target: { value: string } }) => {
     setSaved(false);
     setForm({ ...form, [k]: Number(e.target.value) });
   };
@@ -294,17 +294,15 @@ function QuoteSettingsCard() {
   return (
     <Card title="Parámetros de cotización">
       <p className="mb-3 text-sm text-slate-500">
-        Aplican a cotizaciones y versiones nuevas; las existentes conservan los valores con que se crearon.
+        Aplican a cotizaciones y versiones nuevas; las existentes conservan los valores con que se crearon. El % de IVA
+        se configura en cada empresa (Empresas).
       </p>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Margen mínimo (%)" hint="Debajo de este margen se pide autorización">
           <Input type="number" min={0} max={100} step="0.5" value={form.minMarginPct} onChange={num('minMarginPct')} />
         </Field>
         <Field label="Vigencia (días)">
           <Input type="number" min={1} value={form.validityDays} onChange={num('validityDays')} />
-        </Field>
-        <Field label="IVA (%)">
-          <Input type="number" min={0} max={100} value={form.taxRate} onChange={num('taxRate')} />
         </Field>
         <Field label="TC de referencia (MXN por USD)">
           <Input type="number" min={0} step="0.01" value={form.usdExchangeRate} onChange={num('usdExchangeRate')} />

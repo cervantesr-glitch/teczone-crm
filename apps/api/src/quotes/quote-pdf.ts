@@ -22,6 +22,8 @@ export interface QuotePdfData {
   client: { name: string; legalName: string | null; rfc: string | null; city: string | null };
   contact: { name: string; title: string | null; email: string | null; phone: string | null } | null;
   seller: { name: string; email: string };
+  // Firma del ejecutivo (PNG o JPG); sin firma se deja la línea para firmar.
+  signature: Buffer | null;
   items: { sku: string | null; description: string; quantity: number; unitPrice: number; discountPct: number; lineTotal: number }[];
 }
 
@@ -198,6 +200,30 @@ export function renderQuotePdf(data: QuotePdfData): Promise<Buffer> {
   };
   section('Notas', data.notes);
   section('Términos y condiciones', data.terms);
+
+  // ---------- Firma del ejecutivo ----------
+  const SIGN_W = 200;
+  const SIGN_IMG_H = 60;
+  y += 24;
+  if (y + SIGN_IMG_H + 40 > bottom()) {
+    doc.addPage();
+    y = doc.page.margins.top;
+  }
+  const signX = left + (width - SIGN_W) / 2;
+  doc.font('Helvetica').fontSize(8.5).fillColor(GRAY).text('Atentamente', signX, y, { width: SIGN_W, align: 'center' });
+  y = doc.y + 4;
+  if (data.signature) {
+    try {
+      doc.image(data.signature, signX, y, { fit: [SIGN_W, SIGN_IMG_H], align: 'center', valign: 'bottom' });
+    } catch {
+      // Imagen ilegible: se deja la línea para firmar.
+    }
+  }
+  y += SIGN_IMG_H + 2;
+  doc.moveTo(signX, y).lineTo(signX + SIGN_W, y).strokeColor('#94a3b8').lineWidth(0.75).stroke();
+  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('black').text(data.seller.name, signX, y + 4, { width: SIGN_W, align: 'center' });
+  doc.font('Helvetica').fontSize(8.5).fillColor(GRAY).text('Ejecutivo de ventas', signX, undefined, { width: SIGN_W, align: 'center' });
+  y = doc.y;
 
   // ---------- Marca de agua y pie ----------
   const range = doc.bufferedPageRange();

@@ -1,6 +1,6 @@
 'use client';
 
-import { COMPANY_LOGO_MAX_BYTES, ROLE_LABELS, TAX_REGIMES } from '@teczone/shared';
+import { COMPANY_LOGO_MAX_BYTES, DEFAULT_SALES_TAX_RATE, ROLE_LABELS, SALES_TAX_RATES, TAX_REGIMES } from '@teczone/shared';
 import { Building, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, LoadingTable, Modal, PageHeader, Select, Textarea } from '@/components/ui';
@@ -148,6 +148,7 @@ function CompanyCard({
           <div className="mt-1 text-sm text-slate-500">
             {[c.rfc && `RFC ${c.rfc}`, c.taxRegime].filter(Boolean).join(' · ') || 'Sin RFC'}
           </div>
+          <div className="text-sm text-slate-500">IVA para ventas: {Number(c.salesTaxRate)}%</div>
           {(c.address || c.postalCode) && (
             <div className="text-sm text-slate-500">{[c.address, c.postalCode && `C.P. ${c.postalCode}`].filter(Boolean).join(', ')}</div>
           )}
@@ -189,6 +190,7 @@ function CompanyModal({ company, onClose, onSaved }: { company: Company | null; 
     email: company?.email ?? '',
     website: company?.website ?? '',
   });
+  const [salesTaxRate, setSalesTaxRate] = useState<number>(company ? Number(company.salesTaxRate) : DEFAULT_SALES_TAX_RATE);
   // undefined: sin cambios; null: quitar; texto: nuevo logo en data URL.
   const [logo, setLogo] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +216,7 @@ function CompanyModal({ company, onClose, onSaved }: { company: Company | null; 
     try {
       const saved = await api<{ id: string }>(company ? `/companies/${company.id}` : '/companies', {
         method: company ? 'PATCH' : 'POST',
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, salesTaxRate }),
       });
       if (logo) await api(`/companies/${saved.id}/logo`, { method: 'PUT', body: JSON.stringify({ dataUrl: logo }) });
       if (logo === null && company?.hasLogo) await api(`/companies/${saved.id}/logo`, { method: 'DELETE' });
@@ -277,6 +279,24 @@ function CompanyModal({ company, onClose, onSaved }: { company: Company | null; 
                 {form.taxRegime && !(TAX_REGIMES as readonly string[]).includes(form.taxRegime) && <option>{form.taxRegime}</option>}
                 {TAX_REGIMES.map((r) => (
                   <option key={r}>{r}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        </fieldset>
+
+        <fieldset className="space-y-3">
+          <legend className={section}>Impuestos</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="% de IVA para ventas *"
+              hint="Se aplica a cotizaciones nuevas y borradores. Lo ya autorizado o enviado conserva su IVA."
+            >
+              <Select value={salesTaxRate} onChange={(e) => setSalesTaxRate(Number(e.target.value))}>
+                {SALES_TAX_RATES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}%{r === 8 ? ' (región fronteriza)' : ' (general)'}
+                  </option>
                 ))}
               </Select>
             </Field>

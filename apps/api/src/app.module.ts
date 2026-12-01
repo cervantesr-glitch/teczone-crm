@@ -7,6 +7,7 @@ import { ActivitiesModule } from './activities/activities.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 import { RolesGuard } from './auth/roles.guard';
+import { CommissionsModule } from './commissions/commissions.module';
 import { CompaniesModule } from './companies/companies.module';
 import { CatalogsModule } from './catalogs/catalogs.module';
 import { HealthController } from './health.controller';
@@ -14,6 +15,7 @@ import { LeadsModule } from './leads/leads.module';
 import { OpportunitiesModule } from './opportunities/opportunities.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProductsModule } from './products/products.module';
+import { ProfileModule } from './profile/profile.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { SettingsModule } from './settings/settings.module';
 import { UsersModule } from './users/users.module';
@@ -33,7 +35,9 @@ import { UsersModule } from './users/users.module';
     SettingsModule,
     CompaniesModule,
     ProductsModule,
+    ProfileModule,
     QuotesModule,
+    CommissionsModule,
   ],
   controllers: [HealthController],
   providers: [

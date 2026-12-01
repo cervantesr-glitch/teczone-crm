@@ -343,7 +343,7 @@ describe('Cotizaciones (e2e)', () => {
   });
 
   describe('parámetros (NFR-08)', () => {
-    const settings = { minMarginPct: 25, validityDays: 30, taxRate: 16, usdExchangeRate: 19.1, terms: 'Nuevos términos' };
+    const settings = { minMarginPct: 25, validityDays: 30, usdExchangeRate: 19.1, terms: 'Nuevos términos' };
 
     it('solo gerencia los cambia y aplican a cotizaciones nuevas', async () => {
       await api().put('/api/settings/quotes').set('Cookie', seller).send(settings).expect(403);

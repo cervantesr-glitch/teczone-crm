@@ -77,13 +77,17 @@ export interface QuoteDetail {
   status: QuoteStatus;
   currentVersion: number;
   companyId: string;
-  company: Ref & { legalName: string; rfc: string; active: boolean };
+  company: Ref & { legalName: string; rfc: string; active: boolean; salesTaxRate: string };
   contactId: string | null;
   contact: Contact | null;
   ownerId: string;
-  owner: Ref;
+  owner: Ref & { hasSignature: boolean };
   sentAt: string | null;
   closedAt: string | null;
+  invoiceNumber: string | null;
+  invoicedAt: string | null;
+  paidAt: string | null;
+  paymentRegisteredBy: Ref | null;
   rejectedReason: string | null;
   opportunity: Ref & { folio: string; pipeline: string; closedAt: string | null; account: Ref & { contacts: Contact[] } };
   versions: QuoteVersion[];
@@ -116,4 +120,59 @@ export const QUOTE_STATUS_STYLES: Record<QuoteStatus, string> = {
   ACEPTADA: 'bg-emerald-100 text-emerald-800',
   RECHAZADA: 'bg-red-100 text-red-700',
   VENCIDA: 'bg-slate-200 text-slate-700',
+  FACTURADO: 'bg-teal-100 text-teal-800',
 };
+
+// Herramienta de cobranza y comisiones.
+export interface CommissionRow {
+  id: string;
+  folio: string;
+  account: Ref;
+  opportunity: Ref;
+  company: Ref;
+  owner: Ref;
+  invoiceNumber: string | null;
+  invoicedAt: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  paymentRegisteredBy: Ref | null;
+  currency: 'MXN' | 'USD';
+  subtotal: number;
+  total: number;
+  baseMxn: number;
+  commissionPct: number;
+  commission: number;
+  cycleDays: number | null;
+  daysSinceInvoice: number | null;
+}
+
+export interface CommissionReport {
+  settings: { defaultPct: number };
+  items: CommissionRow[];
+  summary: {
+    paidCount: number;
+    paidBaseMxn: number;
+    commissionPayable: number;
+    pendingCount: number;
+    pendingBaseMxn: number;
+    commissionProjected: number;
+    avgCycleDays: number | null;
+    bySeller: {
+      owner: Ref;
+      paidCount: number;
+      paidBaseMxn: number;
+      commissionPayable: number;
+      pendingCount: number;
+      commissionProjected: number;
+      avgCycleDays: number | null;
+    }[];
+  };
+}
+
+export interface CommissionSeller {
+  id: string;
+  name: string;
+  email: string;
+  roles: string[];
+  commissionPct: number | null;
+}

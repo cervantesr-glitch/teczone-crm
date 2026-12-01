@@ -5,6 +5,7 @@ import {
   computeLine,
   computeQuoteTotals,
   formatQuoteFolio,
+  INVOICEABLE_QUOTE_STATUSES,
   LOST_QUOTE_STATUS,
   mxPeriodStarts,
   QUOTE_STATUS_LABELS,
@@ -13,8 +14,9 @@ import {
   STAGE_PROBABILITY,
   summarizeQuoteResults,
   todayMx,
-  WON_QUOTE_STATUS,
+  WON_QUOTE_STATUSES,
   type CreateActivityInput,
+  type InvoiceQuoteInput,
   type CreateQuoteInput,
   type QuoteDraftInput,
   type QuoteListQuery,
@@ -31,12 +33,17 @@ import { hasAnyRole, QUOTE_APPROVER_ROLES, QUOTE_FULL_ROLES, QUOTE_WRITE_ROLES }
 import { formatOpportunityFolio } from '../opportunities/opportunity-format';
 import { renderQuotePdf } from './quote-pdf';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProfileService } from '../profile/profile.service';
 import { SettingsService } from '../settings/settings.service';
 
 type Tx = Prisma.TransactionClient;
 
 const userRef = { select: { id: true, name: true } } as const;
-const companyRef = { select: { id: true, name: true, legalName: true, rfc: true, active: true } } as const;
+const companyRef = {
+  select: { id: true, name: true, legalName: true, rfc: true, active: true, salesTaxRate: true },
+} as const;
+// Responsable con indicador de firma (la imagen se sirve aparte).
+const ownerRef = { select: { id: true, name: true, signatureMime: true } } as const;
 
 const CHANNEL_ACTIVITY = { CORREO: 'CORREO', WHATSAPP: 'WHATSAPP', REUNION: 'REUNION', OTRO: 'NOTA' } as const;
 
@@ -48,6 +55,7 @@ export class QuotesService {
     private readonly activities: ActivitiesService,
     private readonly settings: SettingsService,
     private readonly companies: CompaniesService,
+    private readonly profile: ProfileService,
   ) {}
 
   private visibility(user: AuthUser): Prisma.QuoteWhereInput {
@@ -150,7 +158,7 @@ export class QuotesService {
       where: {
         deletedAt: null,
         ...this.visibility(user),
-        status: { in: [WON_QUOTE_STATUS, LOST_QUOTE_STATUS] },
+        status: { in: [...WON_QUOTE_STATUSES, LOST_QUOTE_STATUS] },
         closedAt: { gte: yearStart, lt: nextYearStart },
       },
       select: {
@@ -177,7 +185,8 @@ export class QuotesService {
     const quote = await this.prisma.quote.findFirst({
       where: { id, deletedAt: null, ...this.visibility(user) },
       include: {
-        owner: userRef,
+        owner: ownerRef,
+        paymentRegisteredBy: userRef,
         company: companyRef,
         contact: true,
         opportunity: {
@@ -197,8 +206,10 @@ export class QuotesService {
     const next = activities
       .filter((a) => a.type === 'TAREA' && !a.completedAt && a.dueAt)
       .sort((a, b) => a.dueAt!.getTime() - b.dueAt!.getTime())[0];
+    const { signatureMime, ...owner } = quote.owner;
     return {
       ...quote,
+      owner: { ...owner, hasSignature: !!signatureMime },
       folio: formatQuoteFolio(quote.folioNumber),
       opportunity: { ...quote.opportunity, folio: formatOpportunityFolio(quote.opportunity.folioNumber) },
       activities,
@@ -220,6 +231,7 @@ export class QuotesService {
     }
     if (opp.closedAt) throw new BadRequestException('La oportunidad está cerrada');
     const companyId = await this.companies.resolveForQuote(input.companyId, opp.ownerId, user);
+    const taxRate = await this.companyTaxRate(companyId);
     const s = await this.settings.quoteSettings();
     const currency = opp.currency ?? 'MXN';
     const quote = await this.prisma.$transaction(async (tx) => {
@@ -235,7 +247,7 @@ export class QuotesService {
               number: 1,
               currency,
               exchangeRate: s.usdExchangeRate,
-              taxRate: s.taxRate,
+              taxRate,
               minMarginPct: s.minMarginPct,
               validUntil: addDays(todayMx(), s.validityDays),
               terms: s.terms || null,
@@ -262,7 +274,9 @@ export class QuotesService {
     const companyChanged = !!input.companyId && input.companyId !== quote.companyId;
     if (companyChanged) await this.companies.assertPickable(input.companyId!, user);
     const version = await this.currentVersion(quote);
-    const totals = computeQuoteTotals(input.items, Number(version.taxRate));
+    // El borrador usa el IVA vigente de la empresa que cotiza.
+    const taxRate = await this.companyTaxRate(companyChanged ? input.companyId! : quote.companyId);
+    const totals = computeQuoteTotals(input.items, taxRate);
     await this.prisma.$transaction([
       this.prisma.quoteItem.deleteMany({ where: { versionId: version.id } }),
       this.prisma.quoteVersion.update({
@@ -273,6 +287,7 @@ export class QuotesService {
           validUntil: input.validUntil,
           terms: input.terms,
           notes: input.notes,
+          taxRate,
           ...totals,
           items: {
             create: input.items.map((item, position) => ({ ...item, position, ...computeLine(item) })),
@@ -418,12 +433,58 @@ export class QuotesService {
     return this.get(id, user);
   }
 
+  // Facturado: guarda el número de factura para trazabilidad con el sistema de facturación.
+  // Mientras no se registre el pago, se puede corregir el número.
+  async invoice(id: string, input: InvoiceQuoteInput, user: AuthUser) {
+    const quote = await this.editable(id, user);
+    this.assertStatus(quote, [...INVOICEABLE_QUOTE_STATUSES, 'FACTURADO']);
+    if (quote.paidAt) throw new BadRequestException('La factura ya está pagada; no se puede cambiar el número');
+    const duplicate = await this.prisma.quote.findFirst({
+      where: { companyId: quote.companyId, invoiceNumber: input.invoiceNumber, id: { not: id }, deletedAt: null },
+      select: { folioNumber: true },
+    });
+    if (duplicate) {
+      throw new BadRequestException(
+        `La factura ${input.invoiceNumber} ya está registrada en ${formatQuoteFolio(duplicate.folioNumber)}`,
+      );
+    }
+    if (quote.status === 'FACTURADO') {
+      if (quote.invoiceNumber === input.invoiceNumber) return this.get(id, user);
+      await this.prisma.$transaction([
+        this.prisma.quote.update({ where: { id }, data: { invoiceNumber: input.invoiceNumber } }),
+        this.prisma.quoteStatusHistory.create({
+          data: {
+            quoteId: id,
+            fromStatus: 'FACTURADO',
+            toStatus: 'FACTURADO',
+            versionNumber: quote.currentVersion,
+            userId: user.id,
+            comment: `Número de factura corregido: ${quote.invoiceNumber ?? '—'} → ${input.invoiceNumber}${input.comment ? `. ${input.comment}` : ''}`,
+          },
+        }),
+      ]);
+      return this.get(id, user);
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.quote.update({ where: { id }, data: { invoiceNumber: input.invoiceNumber, invoicedAt: new Date() } });
+      await this.writeTransition(
+        tx,
+        quote,
+        'FACTURADO',
+        user,
+        `Factura ${input.invoiceNumber}${input.comment ? `. ${input.comment}` : ''}`,
+      );
+    });
+    return this.get(id, user);
+  }
+
   // Copia la versión vigente en un borrador nuevo; la anterior queda sustituida (FR-07).
   async newVersion(id: string, user: AuthUser) {
     const quote = await this.editable(id, user);
     this.assertStatus(quote, [...REVISABLE_QUOTE_STATUSES]);
     const version = await this.currentVersion(quote, true);
     const s = await this.settings.quoteSettings();
+    const taxRate = await this.companyTaxRate(quote.companyId);
     const number = version.number + 1;
     await this.prisma.$transaction(async (tx) => {
       await tx.quoteVersion.create({
@@ -432,7 +493,7 @@ export class QuotesService {
           number,
           currency: version.currency,
           exchangeRate: version.exchangeRate,
-          taxRate: s.taxRate,
+          taxRate,
           minMarginPct: s.minMarginPct,
           validUntil: addDays(todayMx(), s.validityDays),
           terms: version.terms,
@@ -445,7 +506,7 @@ export class QuotesService {
               unitPrice: Number(i.unitPrice),
               discountPct: Number(i.discountPct),
             })),
-            s.taxRate,
+            taxRate,
           ),
           items: {
             create: version.items.map(({ id: _id, versionId: _v, ...item }) => item),
@@ -485,7 +546,7 @@ export class QuotesService {
     const quote = await this.prisma.quote.findFirst({
       where: { id, deletedAt: null, ...this.visibility(user) },
       include: {
-        owner: { select: { name: true, email: true } },
+        owner: { select: { name: true, email: true, signature: true } },
         company: true,
         contact: true,
         opportunity: { include: { account: true } },
@@ -521,7 +582,8 @@ export class QuotesService {
       logo: quote.company.logo ? Buffer.from(quote.company.logo) : null,
       client: { name: account.name, legalName: account.legalName, rfc: account.rfc, city: account.city },
       contact: quote.contact,
-      seller: quote.owner,
+      seller: { name: quote.owner.name, email: quote.owner.email },
+      signature: quote.owner.signature ? Buffer.from(quote.owner.signature) : null,
       items: version.items.map((i) => ({
         sku: i.sku,
         description: i.description,
@@ -534,7 +596,18 @@ export class QuotesService {
     return { filename, buffer };
   }
 
+  // Firma del responsable, para mostrarla en la vista de la cotización.
+  async ownerSignature(id: string, user: AuthUser) {
+    const quote = await this.visible(id, user);
+    return this.profile.signature(quote.ownerId);
+  }
+
   // ---------- Apoyo ----------
+
+  private async companyTaxRate(companyId: string) {
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { salesTaxRate: true } });
+    return Number(company.salesTaxRate);
+  }
 
   private async visible(id: string, user: AuthUser) {
     const quote = await this.prisma.quote.findFirst({ where: { id, deletedAt: null, ...this.visibility(user) } });
