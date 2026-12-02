@@ -80,7 +80,7 @@ describe('Productividad por vendedor (e2e)', () => {
         data: { name: 'Oportunidad', pipeline: 'PYME', stage: 'SOLICITUD', accountId: account.id, ownerId: sellerId, currency: 'MXN', createdById: sellerId, ...data } as never,
       });
     opportunityId = (await opp({ name: 'Renovación', amount: 100_000, probability: 50 })).id;
-    // Cerradas en el periodo: una ganada (de un lead de hace 10 días) y una perdida.
+    // Cerradas en el periodo: una ganada (de un lead recibido en el mes) y una perdida.
     const source = await prisma.leadSource.create({ data: { name: 'Web' } });
     const won = await opp({ name: 'Ganada', stage: 'GANADA', closedAt: new Date() });
     await opp({ name: 'Perdida', stage: 'PERDIDA', closedAt: new Date(), lostReason: 'Precio' });
@@ -91,7 +91,8 @@ describe('Productividad por vendedor (e2e)', () => {
         sourceId: source.id,
         ownerId: sellerId,
         createdById: sellerId,
-        receivedAt: new Date(Date.now() - 10 * 86_400_000),
+        // Recibido ahora: con "hace 10 días" el lead caía en el mes anterior los días 1 a 10 y el embudo daba 0.
+        receivedAt: new Date(),
         status: 'CONVERTIDO',
         convertedOpportunityId: won.id,
       },
