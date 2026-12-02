@@ -81,7 +81,7 @@ export interface QuoteDetail {
   contactId: string | null;
   contact: Contact | null;
   ownerId: string;
-  owner: Ref & { hasSignature: boolean };
+  owner: Ref & { jobTitle: string | null; hasSignature: boolean };
   sentAt: string | null;
   closedAt: string | null;
   invoiceNumber: string | null;

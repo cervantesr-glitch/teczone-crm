@@ -1,6 +1,6 @@
 'use client';
 
-import { ROLE_LABELS, ROLES, type Role } from '@teczone/shared';
+import { DEFAULT_JOB_TITLE, JOB_TITLE_MAX, ROLE_LABELS, ROLES, type Role } from '@teczone/shared';
 import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, PageHeader } from '@/components/ui';
@@ -13,6 +13,7 @@ interface UserRow {
   id: string;
   email: string;
   name: string;
+  jobTitle: string | null;
   active: boolean;
   lastLoginAt: string | null;
   roles: Role[];
@@ -69,6 +70,7 @@ export default function UsersPage() {
                   <div className="font-medium">
                     {u.name} {!u.active && <Badge className="bg-slate-200 text-slate-600">Inactivo</Badge>}
                   </div>
+                  {u.jobTitle && <div className="text-sm text-slate-700">{u.jobTitle}</div>}
                   <div className="text-sm text-slate-500">{u.email}</div>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {u.roles.map((r) => (
@@ -110,6 +112,7 @@ export default function UsersPage() {
 
 function UserModal({ user, onClose, onSaved }: { user: UserRow | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(user?.name ?? '');
+  const [jobTitle, setJobTitle] = useState(user?.jobTitle ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [password, setPassword] = useState('');
   const [roles, setRoles] = useState<Role[]>(user?.roles ?? []);
@@ -121,10 +124,10 @@ function UserModal({ user, onClose, onSaved }: { user: UserRow | null; onClose: 
       if (user) {
         await api(`/users/${user.id}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name, roles, ...(password ? { password } : {}) }),
+          body: JSON.stringify({ name, jobTitle, roles, ...(password ? { password } : {}) }),
         });
       } else {
-        await api('/users', { method: 'POST', body: JSON.stringify({ name, email, password, roles }) });
+        await api('/users', { method: 'POST', body: JSON.stringify({ name, jobTitle, email, password, roles }) });
       }
       onSaved();
     } catch (err) {
@@ -138,6 +141,14 @@ function UserModal({ user, onClose, onSaved }: { user: UserRow | null; onClose: 
       <form onSubmit={submit} className="space-y-3">
         <Field label="Nombre">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Puesto (opcional)" hint={`Aparece debajo del nombre en la firma de las cotizaciones. Vacío: "${DEFAULT_JOB_TITLE}".`}>
+          <Input
+            value={jobTitle}
+            maxLength={JOB_TITLE_MAX}
+            placeholder="Ej. Gerente de cuenta"
+            onChange={(e) => setJobTitle(e.target.value)}
+          />
         </Field>
         <Field label="Correo">
           <Input type="email" value={email} disabled={!!user} onChange={(e) => setEmail(e.target.value)} />

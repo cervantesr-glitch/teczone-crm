@@ -154,6 +154,21 @@ describe('Firma, facturación, cobranza e IVA (e2e)', () => {
       expect(pdf.headers['content-type']).toBe('application/pdf');
     });
 
+    it('el puesto del usuario sale debajo del nombre en la firma', async () => {
+      const me = await api().get('/api/profile').set('Cookie', seller).expect(200);
+      // Reutiliza la cotización de la prueba anterior para no alterar los conteos del tablero.
+      const { id } = await prisma.quote.findFirstOrThrow({ where: { ownerId: me.body.id }, select: { id: true } });
+      const before = await api().get(`/api/quotes/${id}`).set('Cookie', manager).expect(200);
+      expect(before.body.owner.jobTitle).toBeNull();
+
+      await prisma.user.update({ where: { id: me.body.id }, data: { jobTitle: 'Gerente de cuenta' } });
+      expect((await api().get('/api/profile').set('Cookie', seller).expect(200)).body.jobTitle).toBe('Gerente de cuenta');
+      const after = await api().get(`/api/quotes/${id}`).set('Cookie', manager).expect(200);
+      expect(after.body.owner.jobTitle).toBe('Gerente de cuenta');
+      await api().get(`/api/quotes/${id}/pdf`).set('Cookie', seller).expect(200);
+      await prisma.user.update({ where: { id: me.body.id }, data: { jobTitle: null } });
+    });
+
     it('se puede quitar', async () => {
       await api().delete('/api/profile/signature').set('Cookie', seller).expect(204);
       expect((await api().get('/api/profile').set('Cookie', seller).expect(200)).body.hasSignature).toBe(false);

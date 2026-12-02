@@ -8,6 +8,7 @@ const publicSelect = {
   id: true,
   email: true,
   name: true,
+  jobTitle: true,
   active: true,
   lastLoginAt: true,
   defaultCompanyId: true,
@@ -41,6 +42,7 @@ export class UsersService {
         defaultCompanyId: company?.id ?? null,
         email: input.email,
         name: input.name,
+        jobTitle: input.jobTitle,
         passwordHash: await argon2.hash(input.password),
         roles: { create: input.roles.map((role) => ({ role })) },
       },
@@ -72,6 +74,7 @@ export class UsersService {
         where: { id },
         data: {
           name: input.name,
+          jobTitle: input.jobTitle,
           active: input.active,
           passwordHash: input.password ? await argon2.hash(input.password) : undefined,
         },

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import PDFDocument from 'pdfkit';
-import { amountInWords, formatDayOnly, formatInstantDate, type CompanyProfile } from '@teczone/shared';
+import { amountInWords, formatDayOnly, formatInstantDate, signatureTitle, type CompanyProfile } from '@teczone/shared';
 
 // Datos ya resueltos de una versión para imprimir (FR-06). Sin costos ni margen.
 export interface QuotePdfData {
@@ -21,7 +21,7 @@ export interface QuotePdfData {
   logo: Buffer | null;
   client: { name: string; legalName: string | null; rfc: string | null; city: string | null };
   contact: { name: string; title: string | null; email: string | null; phone: string | null } | null;
-  seller: { name: string; email: string };
+  seller: { name: string; jobTitle: string | null; email: string };
   // Firma del ejecutivo (PNG o JPG); sin firma se deja la línea para firmar.
   signature: Buffer | null;
   items: { sku: string | null; description: string; quantity: number; unitPrice: number; discountPct: number; lineTotal: number }[];
@@ -222,7 +222,7 @@ export function renderQuotePdf(data: QuotePdfData): Promise<Buffer> {
   y += SIGN_IMG_H + 2;
   doc.moveTo(signX, y).lineTo(signX + SIGN_W, y).strokeColor('#94a3b8').lineWidth(0.75).stroke();
   doc.font('Helvetica-Bold').fontSize(9.5).fillColor('black').text(data.seller.name, signX, y + 4, { width: SIGN_W, align: 'center' });
-  doc.font('Helvetica').fontSize(8.5).fillColor(GRAY).text('Ejecutivo de ventas', signX, undefined, { width: SIGN_W, align: 'center' });
+  doc.font('Helvetica').fontSize(8.5).fillColor(GRAY).text(signatureTitle(data.seller.jobTitle), signX, undefined, { width: SIGN_W, align: 'center' });
   y = doc.y;
 
   // ---------- Marca de agua y pie ----------
