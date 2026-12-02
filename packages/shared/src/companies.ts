@@ -129,3 +129,8 @@ export type CompanyInput = z.infer<typeof companySchema>;
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
 export type CompanyLogoInput = z.infer<typeof companyLogoSchema>;
 export type DefaultCompanyInput = z.infer<typeof defaultCompanySchema>;
+
+// Puesto del usuario que aparece debajo de su nombre en la firma; sin puesto se usa el genérico.
+export const JOB_TITLE_MAX = 100;
+export const DEFAULT_JOB_TITLE = 'Ejecutivo de ventas';
+export const signatureTitle = (jobTitle: string | null | undefined) => jobTitle?.trim() || DEFAULT_JOB_TITLE;

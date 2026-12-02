@@ -43,7 +43,7 @@ const companyRef = {
   select: { id: true, name: true, legalName: true, rfc: true, active: true, salesTaxRate: true },
 } as const;
 // Responsable con indicador de firma (la imagen se sirve aparte).
-const ownerRef = { select: { id: true, name: true, signatureMime: true } } as const;
+const ownerRef = { select: { id: true, name: true, jobTitle: true, signatureMime: true } } as const;
 
 const CHANNEL_ACTIVITY = { CORREO: 'CORREO', WHATSAPP: 'WHATSAPP', REUNION: 'REUNION', OTRO: 'NOTA' } as const;
 
@@ -546,7 +546,7 @@ export class QuotesService {
     const quote = await this.prisma.quote.findFirst({
       where: { id, deletedAt: null, ...this.visibility(user) },
       include: {
-        owner: { select: { name: true, email: true, signature: true } },
+        owner: { select: { name: true, jobTitle: true, email: true, signature: true } },
         company: true,
         contact: true,
         opportunity: { include: { account: true } },
@@ -582,7 +582,7 @@ export class QuotesService {
       logo: quote.company.logo ? Buffer.from(quote.company.logo) : null,
       client: { name: account.name, legalName: account.legalName, rfc: account.rfc, city: account.city },
       contact: quote.contact,
-      seller: { name: quote.owner.name, email: quote.owner.email },
+      seller: { name: quote.owner.name, jobTitle: quote.owner.jobTitle, email: quote.owner.email },
       signature: quote.owner.signature ? Buffer.from(quote.owner.signature) : null,
       items: version.items.map((i) => ({
         sku: i.sku,

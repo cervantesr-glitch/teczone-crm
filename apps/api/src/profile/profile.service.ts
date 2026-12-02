@@ -12,7 +12,7 @@ export class ProfileService {
   async get(user: AuthUser) {
     const u = await this.prisma.user.findUniqueOrThrow({
       where: { id: user.id },
-      select: { id: true, name: true, email: true, signatureMime: true, updatedAt: true },
+      select: { id: true, name: true, jobTitle: true, email: true, signatureMime: true, updatedAt: true },
     });
     const { signatureMime, ...rest } = u;
     return { ...rest, roles: user.roles, hasSignature: !!signatureMime };

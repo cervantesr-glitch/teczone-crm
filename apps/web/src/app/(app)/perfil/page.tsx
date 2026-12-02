@@ -1,6 +1,6 @@
 'use client';
 
-import { ROLE_LABELS, SIGNATURE_MAX_BYTES, SIGNATURE_TYPES } from '@teczone/shared';
+import { ROLE_LABELS, SIGNATURE_MAX_BYTES, SIGNATURE_TYPES, signatureTitle } from '@teczone/shared';
 import { ImagePlus, PenLine, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, ErrorText, LoadingPage, PageHeader } from '@/components/ui';
@@ -13,6 +13,7 @@ const errorMessage = (e: unknown, fallback: string) =>
 interface Profile {
   id: string;
   name: string;
+  jobTitle: string | null;
   email: string;
   roles: Role[];
   hasSignature: boolean;
@@ -91,7 +92,7 @@ export default function ProfilePage() {
 
       <Card title="Firma para cotizaciones">
         <p className="mb-4 text-sm text-slate-500">
-          Tu firma aparece al pie de tus cotizaciones, en pantalla y en el PDF, junto con tu nombre. Usa una imagen PNG o JPG de
+          Tu firma aparece al pie de tus cotizaciones, en pantalla y en el PDF, junto con tu nombre y tu puesto (el puesto lo asigna el administrador en Usuarios). Usa una imagen PNG o JPG de
           hasta 500 KB, de preferencia con fondo blanco o transparente.
         </p>
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
@@ -107,7 +108,7 @@ export default function ProfilePage() {
               )}
             </div>
             <div className="w-64 border-t border-slate-400 pt-1 text-sm font-semibold">{profile.name}</div>
-            <div className="text-xs text-slate-500">Ejecutivo de ventas</div>
+            <div className="text-xs text-slate-500">{signatureTitle(profile.jobTitle)}</div>
           </div>
           <div className="space-y-2 text-sm">
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">

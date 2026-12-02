@@ -9,6 +9,7 @@ import {
   INVOICEABLE_QUOTE_STATUSES,
   QUOTE_STATUS_LABELS,
   REVISABLE_QUOTE_STATUSES,
+  signatureTitle,
 } from '@teczone/shared';
 import { Building, PackageSearch, Pencil } from 'lucide-react';
 import Link from 'next/link';
@@ -579,7 +580,7 @@ function SellerSignature({ quote }: { quote: QuoteDetail }) {
         )}
       </div>
       <div className="w-56 border-t border-slate-400 pt-1 text-sm font-semibold">{quote.owner.name}</div>
-      <div className="text-xs text-slate-500">Ejecutivo de ventas</div>
+      <div className="text-xs text-slate-500">{signatureTitle(quote.owner.jobTitle)}</div>
     </div>
   );
 }

@@ -107,6 +107,28 @@ describe('Autenticación y roles (e2e)', () => {
     expect(refresh.status).toBe(401);
   });
 
+  it('el administrador captura, cambia y borra el puesto del usuario', async () => {
+    const admin = (await login(ADMIN)).get('Set-Cookie') ?? [];
+    const created = await request(app.getHttpServer())
+      .post('/api/users')
+      .set('Cookie', admin)
+      .send({ email: 'puesto@test.mx', name: 'Con Puesto', jobTitle: '  Gerente de cuenta  ', password: 'Puesto12345!', roles: ['EJECUTIVO_PYME'] });
+    expect(created.status).toBe(201);
+    expect(created.body.jobTitle).toBe('Gerente de cuenta');
+
+    const id = created.body.id;
+    const long = await request(app.getHttpServer()).patch(`/api/users/${id}`).set('Cookie', admin).send({ jobTitle: 'x'.repeat(101) });
+    expect(long.status).toBe(400);
+
+    const cleared = await request(app.getHttpServer()).patch(`/api/users/${id}`).set('Cookie', admin).send({ jobTitle: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.jobTitle).toBeNull();
+
+    // Sin puesto al crear queda vacío y no rompe a los usuarios existentes.
+    const list = await request(app.getHttpServer()).get('/api/users').set('Cookie', admin);
+    expect(list.body.find((u: { email: string }) => u.email === SELLER.email).jobTitle).toBeNull();
+  });
+
   it('el administrador no puede quitarse su propio rol', async () => {
     const admin = await login(ADMIN);
     const res = await request(app.getHttpServer())
