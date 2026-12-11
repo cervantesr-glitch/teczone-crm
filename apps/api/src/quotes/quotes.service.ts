@@ -14,6 +14,7 @@ import {
   STAGE_PROBABILITY,
   summarizeQuoteResults,
   todayMx,
+  QUOTE_ITEM_IMAGE_MAX_BYTES,
   WON_QUOTE_STATUSES,
   type CreateActivityInput,
   type InvoiceQuoteInput,
@@ -30,6 +31,7 @@ import { ActivitiesService } from '../activities/activities.service';
 import { CompaniesService, toProfile } from '../companies/companies.service';
 import type { AuthUser } from '../auth/types';
 import { hasAnyRole, QUOTE_APPROVER_ROLES, QUOTE_FULL_ROLES, QUOTE_WRITE_ROLES } from '../common/access';
+import { decodeImageDataUrl } from '../common/image';
 import { formatOpportunityFolio } from '../opportunities/opportunity-format';
 import { renderQuotePdf } from './quote-pdf';
 import { PrismaService } from '../prisma/prisma.service';
@@ -217,21 +219,22 @@ export class QuotesService {
     };
   }
 
-  async create(input: CreateQuoteInput, user: AuthUser) {
-    const opp = await this.prisma.opportunity.findFirst({
-      where: {
-        id: input.opportunityId,
-        deletedAt: null,
-        ...(hasAnyRole(user, QUOTE_FULL_ROLES) ? {} : { ownerId: user.id }),
-      },
+  // Empresa e IVA sugeridos para la ventana de nueva cotización.
+  async newQuoteDefaults(opportunityId: string, user: AuthUser) {
+    const opp = await this.quotableOpportunity(opportunityId, user);
+    const companyId = await this.companies.resolveForQuote(undefined, opp.ownerId, user);
+    const company = await this.prisma.company.findUniqueOrThrow({
+      where: { id: companyId },
+      select: { id: true, name: true, salesTaxRate: true },
     });
-    if (!opp) throw new NotFoundException('Oportunidad no encontrada');
-    if (!hasAnyRole(user, QUOTE_APPROVER_ROLES) && opp.ownerId !== user.id) {
-      throw new ForbiddenException('Solo el responsable de la oportunidad o un gerente puede cotizar');
-    }
-    if (opp.closedAt) throw new BadRequestException('La oportunidad está cerrada');
+    return { company, taxRate: Number(company.salesTaxRate) };
+  }
+
+  async create(input: CreateQuoteInput, user: AuthUser) {
+    const opp = await this.quotableOpportunity(input.opportunityId, user);
     const companyId = await this.companies.resolveForQuote(input.companyId, opp.ownerId, user);
-    const taxRate = await this.companyTaxRate(companyId);
+    // El IVA se elige al crear (8% o 16%; por omisión el de la empresa) y ya no cambia.
+    const taxRate = input.taxRate ?? (await this.companyTaxRate(companyId));
     const s = await this.settings.quoteSettings();
     const currency = opp.currency ?? 'MXN';
     const quote = await this.prisma.$transaction(async (tx) => {
@@ -257,7 +260,7 @@ export class QuotesService {
         },
       });
       await tx.quoteStatusHistory.create({
-        data: { quoteId: q.id, toStatus: 'BORRADOR', versionNumber: 1, userId: user.id },
+        data: { quoteId: q.id, toStatus: 'BORRADOR', versionNumber: 1, userId: user.id, comment: `IVA ${taxRate}%` },
       });
       return q;
     });
@@ -274,9 +277,9 @@ export class QuotesService {
     const companyChanged = !!input.companyId && input.companyId !== quote.companyId;
     if (companyChanged) await this.companies.assertPickable(input.companyId!, user);
     const version = await this.currentVersion(quote);
-    // El borrador usa el IVA vigente de la empresa que cotiza.
-    const taxRate = await this.companyTaxRate(companyChanged ? input.companyId! : quote.companyId);
-    const totals = computeQuoteTotals(input.items, taxRate);
+    await this.assertItemImages(id, input.items);
+    // El IVA quedó fijo al crear la cotización, aunque se cambie la empresa.
+    const totals = computeQuoteTotals(input.items, Number(version.taxRate));
     await this.prisma.$transaction([
       this.prisma.quoteItem.deleteMany({ where: { versionId: version.id } }),
       this.prisma.quoteVersion.update({
@@ -287,7 +290,6 @@ export class QuotesService {
           validUntil: input.validUntil,
           terms: input.terms,
           notes: input.notes,
-          taxRate,
           ...totals,
           items: {
             create: input.items.map((item, position) => ({ ...item, position, ...computeLine(item) })),
@@ -298,6 +300,8 @@ export class QuotesService {
         where: { id },
         data: { contactId: input.contactId ?? null, ...(companyChanged ? { companyId: input.companyId } : {}) },
       }),
+      // Imágenes que ya no usa ninguna partida de ninguna versión.
+      this.prisma.quoteImage.deleteMany({ where: { quoteId: id, items: { none: {} } } }),
     ]);
     return this.get(id, user);
   }
@@ -484,7 +488,8 @@ export class QuotesService {
     this.assertStatus(quote, [...REVISABLE_QUOTE_STATUSES]);
     const version = await this.currentVersion(quote, true);
     const s = await this.settings.quoteSettings();
-    const taxRate = await this.companyTaxRate(quote.companyId);
+    // La versión nueva conserva el IVA elegido al crear la cotización.
+    const taxRate = Number(version.taxRate);
     const number = version.number + 1;
     await this.prisma.$transaction(async (tx) => {
       await tx.quoteVersion.create({
@@ -554,7 +559,7 @@ export class QuotesService {
           where: { number: versionNumber ?? undefined },
           orderBy: { number: 'desc' },
           take: 1,
-          include: { items: { orderBy: { position: 'asc' } } },
+          include: { items: { orderBy: { position: 'asc' }, include: { image: { select: { data: true } } } } },
         },
       },
     });
@@ -591,6 +596,7 @@ export class QuotesService {
         unitPrice: Number(i.unitPrice),
         discountPct: Number(i.discountPct),
         lineTotal: Number(i.lineTotal),
+        image: i.image ? Buffer.from(i.image.data) : null,
       })),
     });
     return { filename, buffer };
@@ -602,7 +608,56 @@ export class QuotesService {
     return this.profile.signature(quote.ownerId);
   }
 
+  // ---------- Imágenes de partidas libres ----------
+
+  // Se sube al elegirla; queda ligada a la partida cuando se guarda el borrador.
+  async uploadImage(id: string, dataUrl: string, user: AuthUser) {
+    const quote = await this.editable(id, user);
+    if (quote.status !== 'BORRADOR') {
+      throw new BadRequestException('Solo se agregan imágenes a un borrador. Crea una versión nueva para cambiar la cotización.');
+    }
+    const { buffer, mime } = decodeImageDataUrl(dataUrl, QUOTE_ITEM_IMAGE_MAX_BYTES, 'La imagen', '1 MB');
+    const image = await this.prisma.quoteImage.create({
+      data: { quoteId: id, data: buffer, mime, createdById: user.id },
+      select: { id: true },
+    });
+    return image;
+  }
+
+  async image(id: string, imageId: string, user: AuthUser) {
+    await this.visible(id, user);
+    const image = await this.prisma.quoteImage.findFirst({ where: { id: imageId, quoteId: id }, select: { data: true, mime: true } });
+    if (!image) throw new NotFoundException('Imagen no encontrada');
+    return { buffer: Buffer.from(image.data), mime: image.mime };
+  }
+
+  private async assertItemImages(quoteId: string, items: QuoteDraftInput['items']) {
+    const ids = [...new Set(items.flatMap((i) => (i.imageId ? [i.imageId] : [])))];
+    if (items.some((i) => i.imageId && i.productId)) {
+      throw new BadRequestException('Solo las partidas libres llevan imagen; las del catálogo no');
+    }
+    if (!ids.length) return;
+    const found = await this.prisma.quoteImage.count({ where: { id: { in: ids }, quoteId } });
+    if (found !== ids.length) throw new BadRequestException('Una imagen de partida no existe; vuelve a subirla');
+  }
+
   // ---------- Apoyo ----------
+
+  private async quotableOpportunity(opportunityId: string, user: AuthUser) {
+    const opp = await this.prisma.opportunity.findFirst({
+      where: {
+        id: opportunityId,
+        deletedAt: null,
+        ...(hasAnyRole(user, QUOTE_FULL_ROLES) ? {} : { ownerId: user.id }),
+      },
+    });
+    if (!opp) throw new NotFoundException('Oportunidad no encontrada');
+    if (!hasAnyRole(user, QUOTE_APPROVER_ROLES) && opp.ownerId !== user.id) {
+      throw new ForbiddenException('Solo el responsable de la oportunidad o un gerente puede cotizar');
+    }
+    if (opp.closedAt) throw new BadRequestException('La oportunidad está cerrada');
+    return opp;
+  }
 
   private async companyTaxRate(companyId: string) {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { salesTaxRate: true } });

@@ -38,6 +38,7 @@ export async function resetDatabase(prisma: PrismaService) {
     'activities',
     'sales_targets',
     'quote_items',
+    'quote_images',
     'quote_versions',
     'quote_status_history',
     'quotes',

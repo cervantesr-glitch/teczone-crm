@@ -24,8 +24,21 @@ export interface QuotePdfData {
   seller: { name: string; jobTitle: string | null; email: string };
   // Firma del ejecutivo (PNG o JPG); sin firma se deja la línea para firmar.
   signature: Buffer | null;
-  items: { sku: string | null; description: string; quantity: number; unitPrice: number; discountPct: number; lineTotal: number }[];
+  items: {
+    sku: string | null;
+    description: string;
+    quantity: number;
+    unitPrice: number;
+    discountPct: number;
+    lineTotal: number;
+    // Imagen de la partida libre (PNG o JPG), debajo de la descripción.
+    image: Buffer | null;
+  }[];
 }
+
+// Tamaño máximo de la imagen de una partida en el PDF.
+const ITEM_IMAGE_MAX_W = 160;
+const ITEM_IMAGE_MAX_H = 110;
 
 const ASSETS = resolve(__dirname, '../../assets');
 const LOGO = resolve(ASSETS, 'logo.png');
@@ -133,9 +146,23 @@ export function renderQuotePdf(data: QuotePdfData): Promise<Buffer> {
   };
   header();
   doc.font('Helvetica').fontSize(9);
+  // Tamaño con que se imprime cada imagen, respetando su proporción; ilegible se omite.
+  const imageSize = (buffer: Buffer | null) => {
+    if (!buffer) return null;
+    try {
+      // openImage existe en pdfkit pero no en sus tipos; mide la imagen sin dibujarla.
+      const img = (doc as unknown as { openImage(src: Buffer): { width: number; height: number } }).openImage(buffer);
+      const scale = Math.min(1, ITEM_IMAGE_MAX_W / img.width, ITEM_IMAGE_MAX_H / img.height, (cols[1].w - 8) / img.width);
+      return { buffer, w: img.width * scale, h: img.height * scale };
+    } catch {
+      return null;
+    }
+  };
   data.items.forEach((item, i) => {
     const desc = item.sku ? `${item.sku}  ${item.description}` : item.description;
-    const h = Math.max(doc.heightOfString(desc, { width: cols[1].w - 8 }), 11) + 10;
+    const image = imageSize(item.image);
+    const textH = Math.max(doc.heightOfString(desc, { width: cols[1].w - 8 }), 11);
+    const h = textH + 10 + (image ? image.h + 6 : 0);
     if (y + h > bottom()) {
       doc.addPage();
       y = doc.page.margins.top;
@@ -157,6 +184,7 @@ export function renderQuotePdf(data: QuotePdfData): Promise<Buffer> {
       doc.text(text, x + 4, y + 5, { width: cols[j].w - 8, align: cols[j].align });
       x += cols[j].w;
     });
+    if (image) doc.image(image.buffer, left + cols[0].w + 4, y + 5 + textH + 6, { width: image.w, height: image.h });
     y += h;
   });
   doc.moveTo(left, y).lineTo(left + width, y).strokeColor('#cbd5e1').lineWidth(0.5).stroke();

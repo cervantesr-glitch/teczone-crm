@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { mxPeriodStarts } from './dates';
+import { SALES_TAX_RATES } from './companies';
 import { CURRENCIES, PRODUCT_CATEGORIES } from './lead-schemas';
 
 // Estados de cotización propuestos en el BRD v1.1 (sección 7.4). "Sustituida" se
@@ -52,7 +53,9 @@ export const REVISABLE_QUOTE_STATUSES: readonly QuoteStatus[] = [
 export const formatQuoteFolio = (n: number, version?: number) =>
   `COT-${String(n).padStart(6, '0')}${version ? ` v${version}` : ''}`;
 
-// El IVA ya no es un parámetro general: cada empresa emisora define el suyo (8% o 16%).
+// El IVA ya no es un parámetro general: cada empresa emisora define el suyo (8% o 16%) como valor
+// sugerido, y quien cotiza lo confirma o cambia al crear la cotización. Después ya no cambia: las
+// versiones nuevas heredan el IVA de la anterior.
 export interface QuoteSettings {
   minMarginPct: number;
   validityDays: number;
@@ -171,6 +174,8 @@ export const quoteItemSchema = z.object({
   unitCost: money,
   unitPrice: money,
   discountPct: z.number().min(0).max(100).default(0),
+  // Imagen opcional de la partida libre (se sube antes con POST /quotes/:id/images).
+  imageId: z.string().uuid().optional().nullable(),
 });
 
 export const quoteDraftSchema = z.object({
@@ -185,9 +190,27 @@ export const quoteDraftSchema = z.object({
   items: z.array(quoteItemSchema).max(200),
 });
 
+const salesTaxRate = z
+  .number({ invalid_type_error: 'Elige el IVA' })
+  .refine((v) => (SALES_TAX_RATES as readonly number[]).includes(v), 'El IVA debe ser 8% o 16%');
+
 export const createQuoteSchema = z.object({
   opportunityId: z.string().uuid(),
   companyId: z.string().uuid().optional(),
+  // IVA de la cotización; sin él se usa el de la empresa. No se puede cambiar después.
+  taxRate: salesTaxRate.optional(),
+});
+
+export const newQuoteDefaultsQuerySchema = z.object({ opportunityId: z.string().uuid() });
+
+// Imagen de la partida libre: PNG o JPG hasta 1 MB. La web la reduce antes de subirla.
+export const QUOTE_ITEM_IMAGE_MAX_BYTES = 1_000_000;
+export const QUOTE_ITEM_IMAGE_MAX_PX = 1200;
+export const quoteItemImageSchema = z.object({
+  dataUrl: z
+    .string()
+    .max(Math.ceil((QUOTE_ITEM_IMAGE_MAX_BYTES * 4) / 3) + 100, 'La imagen debe pesar menos de 1 MB')
+    .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'La imagen debe ser PNG o JPG'),
 });
 
 export const quoteCommentSchema = z.object({ comment: text(2000) });
@@ -253,6 +276,7 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 export type QuoteItemInput = z.infer<typeof quoteItemSchema>;
 export type QuoteDraftInput = z.infer<typeof quoteDraftSchema>;
 export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
+export type QuoteItemImageInput = z.infer<typeof quoteItemImageSchema>;
 export type SendQuoteInput = z.infer<typeof sendQuoteSchema>;
 export type QuoteOutcomeInput = z.infer<typeof quoteOutcomeSchema>;
 export type QuoteListQuery = z.infer<typeof quoteListQuerySchema>;

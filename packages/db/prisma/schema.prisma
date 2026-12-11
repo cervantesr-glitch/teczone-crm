@@ -518,6 +518,7 @@ model Quote {
   paymentRegisteredBy User?          @relation("QuotePaymentRegistrar", fields: [paymentRegisteredById], references: [id])
   versions      QuoteVersion[]
   statusHistory QuoteStatusHistory[]
+  images        QuoteImage[]
 
   @@index([opportunityId])
   @@index([companyId])
@@ -580,11 +581,32 @@ model QuoteItem {
   discountPct Decimal      @default(0) @map("discount_pct") @db.Decimal(5, 2)
   lineTotal   Decimal      @map("line_total") @db.Decimal(14, 2)
   lineCost    Decimal      @map("line_cost") @db.Decimal(14, 2)
+  // Imagen opcional de la partida libre; se imprime debajo de la descripción.
+  imageId     String?      @map("image_id") @db.Char(36)
   version     QuoteVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
   product     Product?     @relation(fields: [productId], references: [id])
+  image       QuoteImage?  @relation(fields: [imageId], references: [id], onDelete: SetNull)
 
   @@index([versionId, position])
+  @@index([imageId])
   @@map("quote_items")
+}
+
+// Imágenes de partidas libres. Se guardan en la base (como logos y firmas) para que sobrevivan a
+// los redespliegues del hosting. No cambian: las versiones nuevas reutilizan la misma imagen, y
+// las que ya no usa ninguna partida se borran al guardar el borrador.
+model QuoteImage {
+  id          String      @id @default(uuid()) @db.Char(36)
+  quoteId     String      @map("quote_id") @db.Char(36)
+  data        Bytes       @db.MediumBlob
+  mime        String      @db.VarChar(40)
+  createdById String      @map("created_by_id") @db.Char(36)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  quote       Quote       @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  items       QuoteItem[]
+
+  @@index([quoteId])
+  @@map("quote_images")
 }
 
 model QuoteStatusHistory {
