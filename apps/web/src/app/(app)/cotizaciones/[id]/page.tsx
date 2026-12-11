@@ -11,16 +11,17 @@ import {
   REVISABLE_QUOTE_STATUSES,
   signatureTitle,
 } from '@teczone/shared';
-import { Building, PackageSearch, Pencil } from 'lucide-react';
+import { Building, ImagePlus, Lock, PackageSearch, Pencil, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activities } from '@/components/activities';
 import { MarginBadge, QuoteStatusBadge } from '@/components/quote-badge';
 import { Button, Card, ErrorText, Field, Input, LoadingPage, Modal, Select, Textarea } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { formatDate, formatDateTime, formatDay, formatMoney, toLocalInput } from '@/lib/format';
 import type { Company } from '@/lib/companies';
+import { ITEM_IMAGE_ACCEPT, prepareItemImage } from '@/lib/images';
 import { canApproveQuotes, canEditOpportunity, canPickQuoteCompany } from '@/lib/permissions';
 import type { Product, QuoteDetail, QuoteVersion } from '@/lib/quotes';
 import { useSession } from '@/lib/session';
@@ -36,6 +37,8 @@ interface Line {
   // Datos internos del proveedor (partida libre); no se imprimen.
   supplierSku: string;
   supplierDescription: string;
+  // Imagen opcional de la partida libre, ya subida.
+  imageId: string | null;
   quantity: string;
   unitCost: string;
   // Se captura el margen; el precio se calcula a partir del costo. Solo sin costo se captura el precio.
@@ -72,6 +75,7 @@ const toDraft = (q: QuoteDetail, v: QuoteVersion): Draft => ({
     description: i.description,
     supplierSku: i.supplierSku ?? '',
     supplierDescription: i.supplierDescription ?? '',
+    imageId: i.imageId,
     quantity: String(Number(i.quantity)),
     unitCost: String(Number(i.unitCost)),
     marginPct: String(marginFromPrice(Number(i.unitCost), Number(i.unitPrice))),
@@ -175,6 +179,7 @@ export default function QuotePage() {
             description: l.description,
             supplierSku: l.supplierSku.trim() || null,
             supplierDescription: l.supplierDescription.trim() || null,
+            imageId: l.productId ? null : l.imageId,
             ...numericLine(l),
           })),
         }),
@@ -515,6 +520,7 @@ function VersionView({ quote, version }: { quote: QuoteDetail; version: QuoteVer
                 <td className="py-2 pr-2">
                   {i.sku && <span className="mr-1 font-mono text-xs text-slate-500">{i.sku}</span>}
                   <span className="whitespace-pre-line">{i.description}</span>
+                  {i.imageId && <ItemImage quoteId={quote.id} imageId={i.imageId} />}
                   {(i.supplierSku || i.supplierDescription) && (
                     <SupplierSummary sku={i.supplierSku} description={i.supplierDescription} />
                   )}
@@ -601,6 +607,7 @@ function Editor({
   const [companies, setCompanies] = useState<Company[]>([]);
   const [search, setSearch] = useState('');
   const [supplierFor, setSupplierFor] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
   const pickCompany = canPickQuoteCompany(user);
 
   useEffect(() => {
@@ -619,8 +626,8 @@ function Editor({
       .slice(0, 8);
   }, [products, search]);
 
-  // El IVA lo define la empresa que cotiza (8% o 16%).
-  const taxRate = Number(companies.find((c) => c.id === draft.companyId)?.salesTaxRate ?? quote.company.salesTaxRate);
+  // El IVA se eligió al crear la cotización y ya no cambia.
+  const taxRate = Number(version.taxRate);
   const totals = computeQuoteTotals(draft.lines.map(numericLine), taxRate);
   const rate = Number(draft.exchangeRate) || 1;
 
@@ -649,6 +656,7 @@ function Editor({
           description: p.name,
           supplierSku: '',
           supplierDescription: '',
+          imageId: null,
           quantity: '1',
           unitCost: String(unitCost),
           marginPct: String(marginFromPrice(unitCost, unitPrice)),
@@ -672,6 +680,7 @@ function Editor({
           description: '',
           supplierSku: '',
           supplierDescription: '',
+          imageId: null,
           quantity: '1',
           unitCost: '0',
           marginPct: String(Number(version.minMarginPct)),
@@ -686,7 +695,12 @@ function Editor({
 
   return (
     <Card title={`Versión ${version.number} · borrador`}>
-      <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {imageError && (
+        <div className="mb-3">
+          <ErrorText>{imageError}</ErrorText>
+        </div>
+      )}
+      <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {pickCompany ? (
           <Field label="Empresa que cotiza" hint="Sus datos fiscales salen en el PDF">
             <Select value={draft.companyId} onChange={(e) => onChange({ ...draft, companyId: e.target.value })}>
@@ -728,6 +742,15 @@ function Editor({
         <Field label="Vigente hasta">
           <Input type="date" value={draft.validUntil} onChange={(e) => onChange({ ...draft, validUntil: e.target.value })} />
         </Field>
+        <Field label="IVA" hint="Se eligió al crear la cotización">
+          <div
+            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700"
+            title="El IVA no se puede modificar después de crear la cotización"
+          >
+            <Lock className="size-4 shrink-0 text-slate-400" aria-hidden />
+            <span>{taxRate}%</span>
+          </div>
+        </Field>
       </div>
 
       <div className="overflow-x-auto">
@@ -758,7 +781,17 @@ function Editor({
                   <td className={cell}>
                     {l.sku && <div className="mb-1 font-mono text-xs text-slate-500">{l.sku}</div>}
                     <Textarea rows={1} value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} aria-label="Descripción" />
-                    {!l.productId && <SupplierButton line={l} onClick={() => setSupplierFor(l.key)} />}
+                    {!l.productId && (
+                      <>
+                        <ItemImageEditor
+                          quoteId={quote.id}
+                          imageId={l.imageId}
+                          onChange={(imageId) => setLine(l.key, { imageId })}
+                          onError={setImageError}
+                        />
+                        <SupplierButton line={l} onClick={() => setSupplierFor(l.key)} />
+                      </>
+                    )}
                   </td>
                   <td className={cell}>
                     <Input type="number" min={0} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} aria-label="Cantidad" />
@@ -876,6 +909,95 @@ function Editor({
       </div>
       <SellerSignature quote={quote} />
     </Card>
+  );
+}
+
+function ItemImage({ quoteId, imageId }: { quoteId: string; imageId: string }) {
+  return (
+    <img
+      src={`/api/quotes/${quoteId}/images/${imageId}`}
+      alt="Imagen de la partida"
+      className="mt-1.5 block max-h-28 max-w-48 rounded border border-slate-200 bg-white object-contain"
+    />
+  );
+}
+
+// Imagen opcional de la partida libre: se sube al elegirla y se guarda con el borrador. Sale
+// debajo de la descripción, en pantalla y en el PDF.
+function ItemImageEditor({
+  quoteId,
+  imageId,
+  onChange,
+  onError,
+}: {
+  quoteId: string;
+  imageId: string | null;
+  onChange: (imageId: string | null) => void;
+  onError: (message: string | null) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const dataUrl = await prepareItemImage(file);
+      const saved = await api<{ id: string }>(`/quotes/${quoteId}/images`, { method: 'POST', body: JSON.stringify({ dataUrl }) });
+      onChange(saved.id);
+      onError(null);
+    } catch (e) {
+      onError(e instanceof ApiError ? errorMessage(e, 'No se pudo subir la imagen') : e instanceof Error ? e.message : 'No se pudo subir la imagen');
+    } finally {
+      setUploading(false);
+      if (input.current) input.current.value = '';
+    }
+  }
+
+  const fileInput = (
+    <input ref={input} type="file" accept={ITEM_IMAGE_ACCEPT} className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+  );
+
+  if (!imageId) {
+    return (
+      <>
+        {fileInput}
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={uploading}
+          className="mt-1 mr-2 inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-brand hover:bg-brand-50 disabled:opacity-60"
+        >
+          <ImagePlus className="size-3.5" aria-hidden />
+          {uploading ? 'Subiendo imagen…' : 'Agregar imagen (opcional)'}
+        </button>
+      </>
+    );
+  }
+  return (
+    <div className="mt-1.5 flex items-end gap-2">
+      {fileInput}
+      <ItemImage quoteId={quoteId} imageId={imageId} />
+      <div className="flex flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={uploading}
+          className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-brand hover:bg-brand-50 disabled:opacity-60"
+        >
+          <Pencil className="size-3" aria-hidden />
+          {uploading ? 'Subiendo…' : 'Cambiar'}
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange(null)}
+          className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="size-3" aria-hidden />
+          Quitar
+        </button>
+      </div>
+    </div>
   );
 }
 

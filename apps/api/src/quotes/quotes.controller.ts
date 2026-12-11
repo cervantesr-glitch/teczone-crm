@@ -4,6 +4,8 @@ import {
   createActivitySchema,
   createQuoteSchema,
   invoiceQuoteSchema,
+  newQuoteDefaultsQuerySchema,
+  quoteItemImageSchema,
   quoteCommentSchema,
   quoteDraftSchema,
   quoteListQuerySchema,
@@ -14,6 +16,7 @@ import {
   type CreateQuoteInput,
   type InvoiceQuoteInput,
   type QuoteDraftInput,
+  type QuoteItemImageInput,
   type QuoteListQuery,
   type QuoteOutcomeInput,
   type SendQuoteInput,
@@ -38,6 +41,16 @@ export class QuotesController {
   @Get('summary')
   summary(@CurrentUser() user: AuthUser) {
     return this.quotes.summary(user);
+  }
+
+  // Empresa e IVA sugeridos al crear una cotización de la oportunidad.
+  @Roles(...QUOTE_WRITE_ROLES)
+  @Get('new-defaults')
+  newDefaults(
+    @Query(new ZodValidationPipe(newQuoteDefaultsQuerySchema)) query: { opportunityId: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.quotes.newQuoteDefaults(query.opportunityId, user);
   }
 
   @Get(':id')
@@ -68,6 +81,29 @@ export class QuotesController {
     const { buffer, mime } = await this.quotes.ownerSignature(id, user);
     res.set({ 'Content-Type': mime, 'Content-Length': String(buffer.length), 'Cache-Control': 'private, no-cache' });
     res.end(buffer);
+  }
+
+  // Imagen de una partida libre. No cambia nunca, así que el navegador puede guardarla.
+  @Get(':id/images/:imageId')
+  async image(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+    @CurrentUser() user: AuthUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, mime } = await this.quotes.image(id, imageId, user);
+    res.set({ 'Content-Type': mime, 'Content-Length': String(buffer.length), 'Cache-Control': 'private, max-age=31536000, immutable' });
+    res.end(buffer);
+  }
+
+  @Roles(...QUOTE_WRITE_ROLES)
+  @Post(':id/images')
+  uploadImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(quoteItemImageSchema)) body: QuoteItemImageInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.quotes.uploadImage(id, body.dataUrl, user);
   }
 
   @Roles(...QUOTE_WRITE_ROLES)

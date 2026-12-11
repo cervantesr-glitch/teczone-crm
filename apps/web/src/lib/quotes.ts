@@ -30,6 +30,8 @@ export interface QuoteItem {
   discountPct: string;
   lineTotal: string;
   lineCost: string;
+  // Imagen de la partida libre: /api/quotes/:id/images/:imageId.
+  imageId: string | null;
 }
 
 export interface QuoteVersion {

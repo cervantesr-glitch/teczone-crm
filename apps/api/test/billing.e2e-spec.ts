@@ -98,29 +98,50 @@ describe('Firma, facturación, cobranza e IVA (e2e)', () => {
       expect(res.body.find((c: { id: string }) => c.id === border).salesTaxRate).toBe('8');
     });
 
-    it('la cotización usa el IVA de la empresa que cotiza', async () => {
+    it('sugiere el IVA de la empresa y lo usa si no se elige otro', async () => {
+      const defaults = await api().get(`/api/quotes/new-defaults?opportunityId=${opportunityId}`).set('Cookie', seller).expect(200);
+      expect(defaults.body).toMatchObject({ company: { id: border }, taxRate: 8 });
+      await api().get(`/api/quotes/new-defaults?opportunityId=${opportunityId}`).set('Cookie', director).expect(403);
       const id = (await api().post('/api/quotes').set('Cookie', seller).send({ opportunityId }).expect(201)).body.id;
       const saved = await api().put(`/api/quotes/${id}/draft`).set('Cookie', seller).send(draft()).expect(200);
       expect(Number(saved.body.versions[0].taxRate)).toBe(8);
       expect(Number(saved.body.versions[0].tax)).toBe(80);
       expect(Number(saved.body.versions[0].total)).toBe(1080);
-      // La gerencia cambia la empresa: el borrador toma su IVA.
-      const moved = await api().put(`/api/quotes/${id}/draft`).set('Cookie', manager).send(draft({ companyId: general })).expect(200);
-      expect(Number(moved.body.versions[0].taxRate)).toBe(16);
-      expect(Number(moved.body.versions[0].total)).toBe(1160);
     });
 
-    it('un cambio de IVA en la empresa no altera lo ya autorizado', async () => {
-      const id = (await api().post('/api/quotes').set('Cookie', seller).send({ opportunityId }).expect(201)).body.id;
+    it('al crear se elige 8% o 16% y después ya no cambia, aunque cambie la empresa', async () => {
+      await api().post('/api/quotes').set('Cookie', seller).send({ opportunityId, taxRate: 10 }).expect(400);
+      const created = await api().post('/api/quotes').set('Cookie', seller).send({ opportunityId, taxRate: 16 }).expect(201);
+      expect(created.body.company.id).toBe(border);
+      expect(Number(created.body.versions[0].taxRate)).toBe(16);
+      const id = created.body.id;
+      const saved = await api().put(`/api/quotes/${id}/draft`).set('Cookie', seller).send(draft()).expect(200);
+      expect(Number(saved.body.versions[0].total)).toBe(1160);
+      // La gerencia cambia la empresa (la de 16%) y luego otra de 8%: el IVA se queda en 16%.
+      await api().put(`/api/quotes/${id}/draft`).set('Cookie', manager).send(draft({ companyId: general })).expect(200);
+      const back = await api().put(`/api/quotes/${id}/draft`).set('Cookie', manager).send(draft({ companyId: border })).expect(200);
+      expect(Number(back.body.versions[0].taxRate)).toBe(16);
+      expect(back.body.statusHistory.at(-1).comment).toBe('IVA 16%');
+      // Ni el borrador ni el envío aceptan un IVA distinto.
+      const ignored = await api().put(`/api/quotes/${id}/draft`).set('Cookie', seller).send(draft({ taxRate: 8 })).expect(200);
+      expect(Number(ignored.body.versions[0].taxRate)).toBe(16);
+      // La gerencia puede elegir el IVA al crear con otra empresa.
+      const g = await api().post('/api/quotes').set('Cookie', manager).send({ opportunityId, companyId: general, taxRate: 8 }).expect(201);
+      expect(g.body.company.id).toBe(general);
+      expect(Number(g.body.versions[0].taxRate)).toBe(8);
+    });
+
+    it('el IVA elegido se respeta en versiones nuevas y en el PDF aunque cambie el de la empresa', async () => {
+      const id = (await api().post('/api/quotes').set('Cookie', seller).send({ opportunityId, taxRate: 16 }).expect(201)).body.id;
       await api().put(`/api/quotes/${id}/draft`).set('Cookie', seller).send(draft()).expect(200);
       await api().post(`/api/quotes/${id}/submit`).set('Cookie', seller).expect(200);
       await api().patch(`/api/companies/${border}`).set('Cookie', manager).send({ salesTaxRate: 16 }).expect(200);
-      const res = await api().get(`/api/quotes/${id}`).set('Cookie', seller).expect(200);
-      expect(Number(res.body.versions[0].taxRate)).toBe(8);
-      // La versión nueva ya toma el IVA vigente.
+      await api().patch(`/api/companies/${border}`).set('Cookie', manager).send({ salesTaxRate: 8 }).expect(200);
       const v2 = await api().post(`/api/quotes/${id}/versions`).set('Cookie', seller).expect(201);
       expect(Number(v2.body.versions[0].taxRate)).toBe(16);
-      await api().patch(`/api/companies/${border}`).set('Cookie', manager).send({ salesTaxRate: 8 }).expect(200);
+      expect(Number(v2.body.versions[0].total)).toBe(1160);
+      const pdf = await api().get(`/api/quotes/${id}/pdf`).set('Cookie', seller).buffer(true).expect(200);
+      expect(pdf.headers['content-type']).toBe('application/pdf');
     });
   });
 

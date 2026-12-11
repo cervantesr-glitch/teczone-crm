@@ -1,6 +1,14 @@
 'use client';
 
-import { CLOSED_STAGES, PIPELINE_LABELS, PIPELINE_STAGES, STAGE_LABELS, type OpportunityStage } from '@teczone/shared';
+import {
+  CLOSED_STAGES,
+  PIPELINE_LABELS,
+  PIPELINE_STAGES,
+  SALES_TAX_RATES,
+  STAGE_LABELS,
+  type OpportunityStage,
+  type SalesTaxRate,
+} from '@teczone/shared';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -9,9 +17,10 @@ import { QuoteStatusBadge } from '@/components/quote-badge';
 import { StageBadge } from '@/components/stage-badge';
 import { Button, Card, ErrorText, Field, Input, LoadingPage, Modal, Select, Textarea } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import type { Company } from '@/lib/companies';
 import type { OpportunityDetail } from '@/lib/crm';
 import { formatDate, formatDateTime, formatDay, formatMoney } from '@/lib/format';
-import { canEditOpportunity, isManager } from '@/lib/permissions';
+import { canEditOpportunity, canPickQuoteCompany, isManager } from '@/lib/permissions';
 import { useSession } from '@/lib/session';
 
 const errorMessage = (e: unknown, fallback: string) =>
@@ -34,6 +43,7 @@ export default function OpportunityPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditForm | null>(null);
   const [losing, setLosing] = useState(false);
+  const [quoting, setQuoting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -65,13 +75,9 @@ export default function OpportunityPage() {
     }
   }
 
-  async function newQuote() {
-    try {
-      const q = await api<{ id: string }>('/quotes', { method: 'POST', body: JSON.stringify({ opportunityId: id }) });
-      router.push(`/cotizaciones/${q.id}`);
-    } catch (e) {
-      setError(errorMessage(e, 'No se pudo crear la cotización'));
-    }
+  async function newQuote(body: { companyId: string; taxRate: SalesTaxRate }) {
+    const q = await api<{ id: string }>('/quotes', { method: 'POST', body: JSON.stringify({ opportunityId: id, ...body }) });
+    router.push(`/cotizaciones/${q.id}`);
   }
 
   function startEdit() {
@@ -179,7 +185,7 @@ export default function OpportunityPage() {
             actions={
               editable &&
               !closed && (
-                <Button variant="ghost" onClick={newQuote}>
+                <Button variant="ghost" onClick={() => setQuoting(true)}>
                   Nueva cotización
                 </Button>
               )
@@ -317,6 +323,7 @@ export default function OpportunityPage() {
         </Card>
       </div>
 
+      {quoting && <NewQuoteModal opportunityId={id} onClose={() => setQuoting(false)} onCreate={newQuote} />}
       {losing && <LostModal onClose={() => setLosing(false)} onConfirm={(lostReason) => changeStage('PERDIDA', { lostReason })} />}
     </div>
   );
@@ -328,6 +335,123 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
       <dt className="text-slate-500">{label}</dt>
       <dd>{children}</dd>
     </div>
+  );
+}
+
+const TAX_RATE_LABELS: Record<SalesTaxRate, string> = { 16: 'Tasa general', 8: 'Región fronteriza' };
+
+// Nueva cotización: se elige el IVA (8% o 16%). El de la empresa es el sugerido y, una vez
+// creada la cotización, ya no se puede cambiar.
+function NewQuoteModal({
+  opportunityId,
+  onClose,
+  onCreate,
+}: {
+  opportunityId: string;
+  onClose: () => void;
+  onCreate: (body: { companyId: string; taxRate: SalesTaxRate }) => Promise<void>;
+}) {
+  const user = useSession();
+  const pickCompany = canPickQuoteCompany(user);
+  const [assigned, setAssigned] = useState<{ id: string; name: string } | null>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyId, setCompanyId] = useState('');
+  const [taxRate, setTaxRate] = useState<SalesTaxRate | null>(null);
+  // IVA de la empresa elegida: es el sugerido.
+  const [suggested, setSuggested] = useState<SalesTaxRate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ company: { id: string; name: string }; taxRate: SalesTaxRate }>(`/quotes/new-defaults?opportunityId=${opportunityId}`)
+      .then((d) => {
+        setAssigned(d.company);
+        setCompanyId(d.company.id);
+        setTaxRate(d.taxRate);
+        setSuggested(d.taxRate);
+      })
+      .catch((e) => setError(errorMessage(e, 'No se pudo preparar la cotización')));
+    if (pickCompany) api<Company[]>('/companies').then((c) => setCompanies(c.filter((x) => x.active))).catch(() => setCompanies([]));
+  }, [opportunityId, pickCompany]);
+
+  // Al cambiar de empresa se sugiere su IVA; quien cotiza puede elegir el otro.
+  function changeCompany(next: string) {
+    setCompanyId(next);
+    const c = companies.find((x) => x.id === next);
+    if (!c) return;
+    setTaxRate(Number(c.salesTaxRate) as SalesTaxRate);
+    setSuggested(Number(c.salesTaxRate) as SalesTaxRate);
+  }
+
+  async function create() {
+    if (!taxRate || !companyId) return;
+    setBusy(true);
+    try {
+      await onCreate({ companyId, taxRate });
+    } catch (e) {
+      setError(errorMessage(e, 'No se pudo crear la cotización'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Nueva cotización" description="Elige el IVA con que se calcula la cotización." onClose={onClose}>
+      <div className="space-y-4">
+        {pickCompany && companies.length > 0 ? (
+          <Field label="Empresa que cotiza" hint="Puedes cambiarla después en el borrador; el IVA no cambia">
+            <Select value={companyId} onChange={(e) => changeCompany(e.target.value)}>
+              {assigned && !companies.some((c) => c.id === assigned.id) && <option value={assigned.id}>{assigned.name}</option>}
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (IVA {Number(c.salesTaxRate)}%)
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : (
+          assigned && (
+            <Field label="Empresa que cotiza">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{assigned.name}</div>
+            </Field>
+          )
+        )}
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium text-slate-700">IVA de la cotización *</legend>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup">
+            {SALES_TAX_RATES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="radio"
+                aria-checked={taxRate === r}
+                onClick={() => setTaxRate(r)}
+                className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                  taxRate === r ? 'border-brand bg-brand-50 ring-2 ring-brand/30' : 'border-slate-300 bg-white hover:border-slate-400'
+                }`}
+              >
+                <div className="text-lg font-semibold text-slate-900">{r}%</div>
+                <div className="text-xs text-slate-500">
+                  {TAX_RATE_LABELS[r]}
+                  {suggested === r && ' · el de la empresa'}
+                </div>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Una vez creada la cotización el IVA ya no se puede modificar, tampoco en versiones nuevas.
+        </p>
+        <ErrorText>{error}</ErrorText>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={create} disabled={busy || !taxRate || !companyId}>
+            Crear cotización con IVA {taxRate ?? '—'}%
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
