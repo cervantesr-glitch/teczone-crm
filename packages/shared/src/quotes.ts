@@ -24,8 +24,8 @@ export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
   AUTORIZADA: 'Autorizada',
   ENVIADA: 'Enviada',
   EN_NEGOCIACION: 'En negociación',
-  ACEPTADA: 'Aceptada',
-  RECHAZADA: 'Rechazada',
+  ACEPTADA: 'Ganada',
+  RECHAZADA: 'Perdida',
   VENCIDA: 'Vencida',
   FACTURADO: 'Facturado',
 };
@@ -283,7 +283,7 @@ export type QuoteListQuery = z.infer<typeof quoteListQuerySchema>;
 export type InvoiceQuoteInput = z.infer<typeof invoiceQuoteSchema>;
 
 // Resultado de cotizaciones para el tablero de inicio (FR-10, RN-10; fórmulas por confirmar en D15).
-// Ganada = cotización Aceptada o Facturada; perdida = Rechazada. Las vencidas no cuentan como perdidas y una
+// Ganada = cotización Ganada (ACEPTADA) o Facturada; perdida = Perdida (RECHAZADA). Las vencidas no cuentan como perdidas y una
 // versión nueva reabre la cotización, así que deja de contar. El periodo se toma de la fecha de
 // cierre real (closedAt) en hora de Ciudad de México. El importe es el subtotal sin IVA de la
 // versión vigente; las de USD se convierten a MXN con el tipo de cambio guardado en esa versión.

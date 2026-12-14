@@ -39,7 +39,7 @@ Una oportunidad puede tener varias cotizaciones (folio `COT-000000`), y cada una
 
 El PDF (`GET /api/quotes/:id/pdf?version=n`) se genera en la API con pdfkit, sin navegador, para que funcione en el hosting de Node de Hostinger. Lleva el logo y los datos fiscales de la empresa emisora de la cotización (catálogo `/api/companies`; sin logo se usa `apps/api/assets/logo.png`). Al enviar una versión se guarda una copia de esos datos (`company_snapshot`) para que el PDF de lo emitido no cambie si después se edita la empresa. Incluye las partidas sin costos ni margen, los totales con importe con letra y los términos. Lo no autorizado sale con marca de agua "BORRADOR".
 
-Flujo: Borrador → (margen menor al mínimo) Pendiente de autorización → Autorizada → Enviada → En negociación → Aceptada o Rechazada. Una enviada cuya vigencia pasa queda Vencida al consultarla. Enviar exige programar el seguimiento (RN-05) y, en PyME, mueve la oportunidad a "Cotización enviada". Autorizan y cambian parámetros (`/api/settings/quotes`) Administración y Gerencia Comercial; el catálogo lo mantienen además Compras/Operaciones.
+Flujo: Borrador → (margen menor al mínimo) Pendiente de autorización → Autorizada → Enviada → En negociación → Ganada o Perdida (en BD siguen como `ACEPTADA` y `RECHAZADA`). Una enviada cuya vigencia pasa queda Vencida al consultarla. Enviar exige programar el seguimiento (RN-05) y, en PyME, mueve la oportunidad a "Cotización enviada". Autorizan y cambian parámetros (`/api/settings/quotes`) Administración y Gerencia Comercial; el catálogo lo mantienen además Compras/Operaciones.
 
 ## Orden de entregas (BRD v1.1)
 

@@ -261,7 +261,7 @@ export default function ProductivityPage() {
           )}
 
           <p className="text-xs text-slate-500">
-            Ventas: cotizaciones aceptadas o facturadas cerradas en el periodo, subtotal sin IVA en MXN. Tasa de cierre: oportunidades
+            Ventas: cotizaciones ganadas o facturadas cerradas en el periodo, subtotal sin IVA en MXN. Tasa de cierre: oportunidades
             ganadas entre ganadas y perdidas del periodo. Pipeline ponderado: oportunidades abiertas hoy por su probabilidad.
             {data.canEditTargets ? ' La meta mensual rige desde el mes en que se fija hasta que se cambie.' : ''}
           </p>

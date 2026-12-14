@@ -428,7 +428,7 @@ export class QuotesService {
             opp.stage,
             'GANADA',
             user,
-            `Cotización ${formatQuoteFolio(quote.folioNumber, version.number)} aceptada`,
+            `Cotización ${formatQuoteFolio(quote.folioNumber, version.number)} ganada`,
             { amount: version.subtotal, currency: version.currency },
           );
         }
