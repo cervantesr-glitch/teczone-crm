@@ -179,7 +179,7 @@ export default function HomePage() {
             icon={Trophy}
             tone="good"
             href="/cotizaciones"
-            hint="Cotizaciones aceptadas o facturadas, sin IVA, en MXN"
+            hint="Cotizaciones ganadas o facturadas, sin IVA, en MXN"
           />
         )}
         {canSeeQuotes(user) && (
@@ -189,7 +189,7 @@ export default function HomePage() {
             icon={XCircle}
             tone="neutral"
             href="/cotizaciones"
-            hint="Cotizaciones rechazadas, sin IVA, en MXN"
+            hint="Cotizaciones perdidas, sin IVA, en MXN"
           />
         )}
       </div>

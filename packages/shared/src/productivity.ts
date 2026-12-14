@@ -5,7 +5,7 @@ import { mxMonthStart, todayMx } from './dates';
 // base, para poder probarlos con datos conocidos (AC-11); la API solo junta las filas del periodo.
 //
 // Definiciones (propuestas, por confirmar con la gerencia):
-// - Ventas: subtotal sin IVA en MXN de cotizaciones Aceptadas o Facturadas cerradas en el periodo
+// - Ventas: subtotal sin IVA en MXN de cotizaciones Ganadas (ACEPTADA) o Facturadas cerradas en el periodo
 //   (mismo criterio que "Ventas ganadas" del inicio). Ticket promedio = ventas / cotizaciones ganadas.
 // - Meta: mensual por vendedor; rige desde su mes hasta que se capture otra. En el acumulado del año
 //   se suman las metas de cada mes.

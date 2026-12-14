@@ -265,12 +265,12 @@ export default function QuotePage() {
           )}
           {editable && ['ENVIADA', 'EN_NEGOCIACION'].includes(quote.status) && (
             <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => setModal('accept')}>
-              Aceptada
+              Ganada
             </Button>
           )}
           {editable && ['ENVIADA', 'EN_NEGOCIACION', 'VENCIDA'].includes(quote.status) && (
             <Button variant="secondary" onClick={() => setModal('reject')}>
-              Rechazada
+              Perdida
             </Button>
           )}
           {editable && INVOICEABLE_QUOTE_STATUSES.includes(quote.status) && (
@@ -379,9 +379,9 @@ export default function QuotePage() {
       )}
       {modal === 'reject' && (
         <CommentModal
-          title="Cotización rechazada"
-          label="Motivo del rechazo *"
-          action="Marcar rechazada"
+          title="Cotización perdida"
+          label="Motivo por el que se perdió *"
+          action="Marcar perdida"
           required
           busy={busy}
           onClose={() => setModal(null)}
@@ -422,8 +422,8 @@ function StatusBanner({ quote, current }: { quote: QuoteDetail; current: QuoteVe
       ? `Autorizada por ${current.approvedBy.name}${current.approvalComment ? `: “${current.approvalComment}”` : ''}. Lista para enviar.`
       : 'Lista para enviar al cliente.',
     VENCIDA: 'Pasó la vigencia. Crea una versión nueva para actualizar precios y vigencia.',
-    RECHAZADA: `Rechazada${quote.rejectedReason ? `: ${quote.rejectedReason}` : ''}.`,
-    ACEPTADA: `Aceptada el ${formatDate(quote.closedAt)}. Cuando se emita la factura, márcala como Facturado con su número.`,
+    RECHAZADA: `Perdida${quote.rejectedReason ? `: ${quote.rejectedReason}` : ''}.`,
+    ACEPTADA: `Ganada el ${formatDate(quote.closedAt)}. Cuando se emita la factura, márcala como Facturado con su número.`,
     FACTURADO: `Facturada con la factura ${quote.invoiceNumber ?? '—'} (registrada el ${formatDate(quote.invoicedAt)}). ${
       quote.paidAt
         ? `Pagada el ${formatDay(quote.paidAt)}${quote.paymentRegisteredBy ? `, registrado por ${quote.paymentRegisteredBy.name}` : ''}.`
@@ -1168,7 +1168,7 @@ function AcceptModal({
   const [comment, setComment] = useState('');
   const [win, setWin] = useState(opportunityOpen);
   return (
-    <Modal title="Cotización aceptada" onClose={onClose}>
+    <Modal title="Cotización ganada" onClose={onClose}>
       <div className="space-y-3">
         <Field label="Evidencia o comentario" hint="Ej. orden de compra 4512 recibida por correo">
           <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
