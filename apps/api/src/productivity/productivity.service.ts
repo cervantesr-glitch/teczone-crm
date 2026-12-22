@@ -6,6 +6,7 @@ import {
   currentYearMonth,
   effectiveTarget,
   incomeCycleDays,
+  pipelineAmount,
   productivityPeriod,
   SELLER_ROLES,
   STAGE_PROBABILITY,
@@ -85,7 +86,22 @@ export class ProductivityService {
           updatedAt: true,
           account: { select: { name: true } },
           stageHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
-          quotes: { where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 1, select: { updatedAt: true } },
+          // Todas las cotizaciones vigentes: la más reciente marca el último movimiento y su versión
+          // enviada más reciente da el monto del pipeline.
+          quotes: {
+            where: { deletedAt: null },
+            orderBy: { updatedAt: 'desc' },
+            select: {
+              updatedAt: true,
+              status: true,
+              versions: {
+                where: { issuedAt: { not: null } },
+                orderBy: { issuedAt: 'desc' },
+                take: 1,
+                select: { issuedAt: true, currency: true, exchangeRate: true, subtotal: true },
+              },
+            },
+          },
         },
       }),
       this.prisma.lead.findMany({
@@ -157,7 +173,12 @@ export class ProductivityService {
         name: o.name,
         accountName: o.account.name,
         ownerId: o.ownerId,
-        amountMxn: Math.round(toMxn(o.amount, o.currency) * 100) / 100,
+        ...pipelineAmount(
+          toMxn(o.amount, o.currency),
+          o.quotes.flatMap((q) =>
+            q.versions.map((v) => ({ quoteStatus: q.status, issuedAt: v.issuedAt!, subtotalMxn: amountMxn(v) })),
+          ),
+        ),
         probability: o.probability ?? STAGE_PROBABILITY[o.stage],
         lastMovementAt: maxDate(o.updatedAt, o.stageHistory[0]?.createdAt, o.quotes[0]?.updatedAt, lastActivity.get(o.id)),
       })),

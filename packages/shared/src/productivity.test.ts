@@ -3,6 +3,7 @@ import {
   computeProductivity,
   effectiveTarget,
   periodTarget,
+  pipelineAmount,
   productivityPeriod,
   type ProductivityInput,
   type TargetRow,
@@ -68,9 +69,9 @@ describe('indicadores por vendedor (conjunto conocido, AC-11)', () => {
       { ownerId: 'b', won: false, startedAt: days(30), closedAt: days(2) },
     ],
     openOpportunities: [
-      { id: 'o1', name: 'Switches', accountName: 'Cliente 1', ownerId: 'a', amountMxn: 100_000, probability: 50, lastMovementAt: days(1) },
-      { id: 'o2', name: 'Licencias', accountName: 'Cliente 2', ownerId: 'a', amountMxn: 40_000, probability: 25, lastMovementAt: days(7.5) },
-      { id: 'o3', name: 'Servidores', accountName: 'Cliente 3', ownerId: 'b', amountMxn: 10_000, probability: 10, lastMovementAt: days(20) },
+      { id: 'o1', name: 'Switches', accountName: 'Cliente 1', ownerId: 'a', amountMxn: 100_000, fromQuote: true, probability: 50, lastMovementAt: days(1) },
+      { id: 'o2', name: 'Licencias', accountName: 'Cliente 2', ownerId: 'a', amountMxn: 40_000, fromQuote: false, probability: 25, lastMovementAt: days(7.5) },
+      { id: 'o3', name: 'Servidores', accountName: 'Cliente 3', ownerId: 'b', amountMxn: 10_000, fromQuote: false, probability: 10, lastMovementAt: days(20) },
     ],
     leads: [
       { ownerId: 'a', converted: true, quoted: true },
@@ -110,7 +111,7 @@ describe('indicadores por vendedor (conjunto conocido, AC-11)', () => {
   });
 
   it('pipeline ponderado y oportunidades estancadas', () => {
-    expect(ana.pipeline).toEqual({ openCount: 2, openMxn: 140_000, weightedMxn: 60_000 });
+    expect(ana.pipeline).toEqual({ openCount: 2, openMxn: 140_000, weightedMxn: 60_000, quotedCount: 1 });
     expect(ana.staleCount).toBe(1);
     expect(r.team.staleCount).toBe(2);
     expect(r.staleOpportunities.map((o) => [o.id, o.idleDays, o.owner.name])).toEqual([
@@ -130,5 +131,31 @@ describe('indicadores por vendedor (conjunto conocido, AC-11)', () => {
 
   it('ordena a los vendedores por ventas', () => {
     expect(r.sellers.map((s) => s.seller.name)).toEqual(['Ana', 'Beto']);
+  });
+});
+
+describe('monto de la oportunidad en el pipeline', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('sin cotización enviada usa el monto estimado', () => {
+    expect(pipelineAmount(50_000, [])).toEqual({ amountMxn: 50_000, fromQuote: false });
+  });
+
+  it('usa la versión enviada más reciente entre todas las cotizaciones', () => {
+    const versions = [
+      { quoteStatus: 'EN_NEGOCIACION', issuedAt: at('2026-11-01T17:00:00Z'), subtotalMxn: 120_000 },
+      // v2 de la misma cotización, reenviada con descuento.
+      { quoteStatus: 'EN_NEGOCIACION', issuedAt: at('2026-11-10T17:00:00Z'), subtotalMxn: 95_000 },
+      // Otra cotización enviada antes.
+      { quoteStatus: 'ENVIADA', issuedAt: at('2026-11-05T17:00:00Z'), subtotalMxn: 30_000 },
+    ];
+    expect(pipelineAmount(50_000, versions)).toEqual({ amountMxn: 95_000, fromQuote: true });
+  });
+
+  it('ignora las cotizaciones perdidas y conserva las vencidas', () => {
+    const lost = { quoteStatus: 'RECHAZADA', issuedAt: at('2026-11-20T17:00:00Z'), subtotalMxn: 200_000 };
+    const expired = { quoteStatus: 'VENCIDA', issuedAt: at('2026-11-02T17:00:00Z'), subtotalMxn: 80_000 };
+    expect(pipelineAmount(50_000, [lost, expired])).toEqual({ amountMxn: 80_000, fromQuote: true });
+    expect(pipelineAmount(50_000, [lost])).toEqual({ amountMxn: 50_000, fromQuote: false });
   });
 });

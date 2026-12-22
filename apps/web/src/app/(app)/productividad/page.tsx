@@ -184,7 +184,7 @@ export default function ProductivityPage() {
               label="Pipeline ponderado"
               value={mxn(k.pipeline.weightedMxn)}
               icon={Wallet}
-              hint={`${plural(k.pipeline.openCount, 'abierta', 'abiertas')} por ${mxn(k.pipeline.openMxn)} · hoy`}
+              hint={`${plural(k.pipeline.openCount, 'abierta', 'abiertas')} por ${mxn(k.pipeline.openMxn)} · ${k.pipeline.quotedCount} con cotización enviada`}
             />
             <StatCard
               label="Oportunidades estancadas"
@@ -262,7 +262,7 @@ export default function ProductivityPage() {
 
           <p className="text-xs text-slate-500">
             Ventas: cotizaciones ganadas o facturadas cerradas en el periodo, subtotal sin IVA en MXN. Tasa de cierre: oportunidades
-            ganadas entre ganadas y perdidas del periodo. Pipeline ponderado: oportunidades abiertas hoy por su probabilidad.
+            ganadas entre ganadas y perdidas del periodo. Pipeline ponderado: oportunidades abiertas hoy por su probabilidad, con el subtotal sin IVA de su última cotización enviada (o el monto estimado si aún no se envía ninguna).
             {data.canEditTargets ? ' La meta mensual rige desde el mes en que se fija hasta que se cambie.' : ''}
           </p>
         </>
