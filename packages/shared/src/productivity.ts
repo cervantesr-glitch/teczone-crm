@@ -140,6 +140,31 @@ export function pipelineAmount(
   return last ? { amountMxn: round2(last.subtotalMxn), fromQuote: true } : { amountMxn: round2(estimatedMxn), fromQuote: false };
 }
 
+// Pipeline abierto de la pantalla de Inicio (GET /opportunities/pipeline): mismo monto que el tablero,
+// sin ponderar, en MXN.
+export interface OpenPipelineSummary {
+  openCount: number;
+  openMxn: number;
+  quotedCount: number;
+  byStage: { stage: string; count: number; amountMxn: number }[];
+}
+
+export function summarizeOpenPipeline(rows: { stage: string; amountMxn: number; fromQuote: boolean }[]): OpenPipelineSummary {
+  const byStage = new Map<string, { stage: string; count: number; amountMxn: number }>();
+  for (const r of rows) {
+    const row = byStage.get(r.stage) ?? { stage: r.stage, count: 0, amountMxn: 0 };
+    row.count += 1;
+    row.amountMxn = round2(row.amountMxn + r.amountMxn);
+    byStage.set(r.stage, row);
+  }
+  return {
+    openCount: rows.length,
+    openMxn: round2(rows.reduce((s, r) => s + r.amountMxn, 0)),
+    quotedCount: rows.filter((r) => r.fromQuote).length,
+    byStage: [...byStage.values()].sort((a, b) => b.amountMxn - a.amountMxn),
+  };
+}
+
 export interface OpenOpportunityRow {
   id: string;
   name: string;

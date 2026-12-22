@@ -193,7 +193,10 @@ describe('Productividad por vendedor (e2e)', () => {
       data: { name: 'Equipo de red', pipeline: 'PYME', stage: 'SOLICITUD', accountId: account.id, ownerId: seller2Id, currency: 'MXN', amount: 50_000, probability: 50, createdById: seller2Id },
     });
     const pipeline = async () => row(await report(manager, `?ownerId=${seller2Id}`), seller2Id).pipeline;
+    // Pipeline abierto de Inicio (el ejecutivo solo ve sus oportunidades).
+    const home = async () => (await api().get('/api/opportunities/pipeline').set('Cookie', seller2).expect(200)).body;
     expect(await pipeline()).toEqual({ openCount: 1, openMxn: 50_000, weightedMxn: 25_000, quotedCount: 0 });
+    expect(await home()).toEqual({ openCount: 1, openMxn: 50_000, quotedCount: 0, byStage: [{ stage: 'SOLICITUD', count: 1, amountMxn: 50_000 }] });
 
     // Un borrador no cuenta: sigue el monto estimado.
     const id = (await api().post('/api/quotes').set('Cookie', seller2).send({ opportunityId: opp.id }).expect(201)).body.id as string;
@@ -207,10 +210,12 @@ describe('Productividad por vendedor (e2e)', () => {
       .send({ channel: 'CORREO', followUp: { subject: 'Seguimiento', dueAt: inTwoDays() } })
       .expect(200);
     expect(await pipeline()).toEqual({ openCount: 1, openMxn: 1000, weightedMxn: 500, quotedCount: 1 });
+    expect(await home()).toMatchObject({ openCount: 1, openMxn: 1000, quotedCount: 1 });
 
     // Perdida: deja de contar y vuelve el monto estimado.
     await api().post(`/api/quotes/${id}/outcome`).set('Cookie', seller2).send({ status: 'RECHAZADA', comment: 'Precio' }).expect(200);
     expect(await pipeline()).toEqual({ openCount: 1, openMxn: 50_000, weightedMxn: 25_000, quotedCount: 0 });
+    expect(await home()).toMatchObject({ openCount: 1, openMxn: 50_000, quotedCount: 0 });
   });
 
   it('rechaza un periodo inválido', async () => {

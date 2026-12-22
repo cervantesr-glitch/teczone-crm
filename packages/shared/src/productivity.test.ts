@@ -4,6 +4,7 @@ import {
   effectiveTarget,
   periodTarget,
   pipelineAmount,
+  summarizeOpenPipeline,
   productivityPeriod,
   type ProductivityInput,
   type TargetRow,
@@ -157,5 +158,24 @@ describe('monto de la oportunidad en el pipeline', () => {
     const expired = { quoteStatus: 'VENCIDA', issuedAt: at('2026-11-02T17:00:00Z'), subtotalMxn: 80_000 };
     expect(pipelineAmount(50_000, [lost, expired])).toEqual({ amountMxn: 80_000, fromQuote: true });
     expect(pipelineAmount(50_000, [lost])).toEqual({ amountMxn: 50_000, fromQuote: false });
+  });
+});
+
+describe('pipeline abierto de Inicio', () => {
+  it('suma por etapa y cuenta las que tienen cotización enviada', () => {
+    const r = summarizeOpenPipeline([
+      { stage: 'SOLICITUD', amountMxn: 10_000, fromQuote: false },
+      { stage: 'COTIZACION_ENVIADA', amountMxn: 25_000.5, fromQuote: true },
+      { stage: 'COTIZACION_ENVIADA', amountMxn: 4_999.5, fromQuote: true },
+    ]);
+    expect(r).toEqual({
+      openCount: 3,
+      openMxn: 40_000,
+      quotedCount: 2,
+      byStage: [
+        { stage: 'COTIZACION_ENVIADA', count: 2, amountMxn: 30_000 },
+        { stage: 'SOLICITUD', count: 1, amountMxn: 10_000 },
+      ],
+    });
   });
 });

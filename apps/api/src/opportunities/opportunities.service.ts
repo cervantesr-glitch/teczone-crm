@@ -5,6 +5,7 @@ import {
   formatQuoteFolio,
   STAGE_PROBABILITY,
   stageBelongsTo,
+  summarizeOpenPipeline,
   type ChangeStageInput,
   type CreateOpportunityInput,
   type CreateActivityInput,
@@ -15,7 +16,9 @@ import { Prisma, type Opportunity } from '@teczone/db';
 import { ActivitiesService } from '../activities/activities.service';
 import type { AuthUser } from '../auth/types';
 import { hasAnyRole, OPPORTUNITY_FULL_ROLES, OPPORTUNITY_WRITE_ROLES } from '../common/access';
+import { opportunityPipelineAmount, pipelineQuotesSelect } from '../common/pipeline-amount';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { formatOpportunityFolio } from './opportunity-format';
 
 const listInclude = {
@@ -29,6 +32,7 @@ export class OpportunitiesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly activities: ActivitiesService,
+    private readonly settings: SettingsService,
   ) {}
 
   private visibility(user: AuthUser): Prisma.OpportunityWhereInput {
@@ -73,6 +77,21 @@ export class OpportunitiesService {
       pageSize: query.pageSize,
       items: items.map((o) => ({ ...o, folio: formatOpportunityFolio(o.folioNumber), nextAction: next.get(o.id) ?? null })),
     };
+  }
+
+  // Pipeline abierto de Inicio: cada oportunidad abierta vale el subtotal de su última cotización
+  // enviada o, si no tiene, su monto estimado (mismo criterio que el tablero de productividad, FR-16).
+  async openPipeline(user: AuthUser) {
+    const [opps, quoteSettings] = await Promise.all([
+      this.prisma.opportunity.findMany({
+        where: { deletedAt: null, closedAt: null, ...this.visibility(user) },
+        select: { stage: true, amount: true, currency: true, quotes: pipelineQuotesSelect },
+      }),
+      this.settings.quoteSettings(),
+    ]);
+    return summarizeOpenPipeline(
+      opps.map((o) => ({ stage: o.stage, ...opportunityPipelineAmount(o, quoteSettings.usdExchangeRate) })),
+    );
   }
 
   async get(id: string, user: AuthUser) {

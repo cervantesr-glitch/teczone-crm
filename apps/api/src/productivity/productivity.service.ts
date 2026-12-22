@@ -6,7 +6,6 @@ import {
   currentYearMonth,
   effectiveTarget,
   incomeCycleDays,
-  pipelineAmount,
   productivityPeriod,
   SELLER_ROLES,
   STAGE_PROBABILITY,
@@ -18,6 +17,7 @@ import {
 } from '@teczone/shared';
 import type { Prisma } from '@teczone/db';
 import type { AuthUser } from '../auth/types';
+import { opportunityPipelineAmount, pipelineQuotesSelect } from '../common/pipeline-amount';
 import { hasAnyRole, PRODUCTIVITY_FULL_ROLES, SALES_TARGET_ROLES } from '../common/access';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -86,22 +86,8 @@ export class ProductivityService {
           updatedAt: true,
           account: { select: { name: true } },
           stageHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
-          // Todas las cotizaciones vigentes: la más reciente marca el último movimiento y su versión
-          // enviada más reciente da el monto del pipeline.
-          quotes: {
-            where: { deletedAt: null },
-            orderBy: { updatedAt: 'desc' },
-            select: {
-              updatedAt: true,
-              status: true,
-              versions: {
-                where: { issuedAt: { not: null } },
-                orderBy: { issuedAt: 'desc' },
-                take: 1,
-                select: { issuedAt: true, currency: true, exchangeRate: true, subtotal: true },
-              },
-            },
-          },
+          // La más reciente marca el último movimiento; su versión enviada da el monto del pipeline.
+          quotes: pipelineQuotesSelect,
         },
       }),
       this.prisma.lead.findMany({
@@ -151,9 +137,6 @@ export class ProductivityService {
       await this.prisma.salesTarget.findMany({ where: { userId: { in: sellerIds }, year: { lte: period.year } } })
     ).map((t) => ({ userId: t.userId, year: t.year, month: t.month, amountMxn: Number(t.amountMxn) }));
 
-    const toMxn = (amount: Prisma.Decimal | null, currency: 'MXN' | 'USD' | null) =>
-      amount === null ? 0 : Number(amount) * (currency === 'USD' ? quoteSettings.usdExchangeRate : 1);
-
     const result = computeProductivity({
       now,
       months: period.months,
@@ -173,12 +156,7 @@ export class ProductivityService {
         name: o.name,
         accountName: o.account.name,
         ownerId: o.ownerId,
-        ...pipelineAmount(
-          toMxn(o.amount, o.currency),
-          o.quotes.flatMap((q) =>
-            q.versions.map((v) => ({ quoteStatus: q.status, issuedAt: v.issuedAt!, subtotalMxn: amountMxn(v) })),
-          ),
-        ),
+        ...opportunityPipelineAmount(o, quoteSettings.usdExchangeRate),
         probability: o.probability ?? STAGE_PROBABILITY[o.stage],
         lastMovementAt: maxDate(o.updatedAt, o.stageHistory[0]?.createdAt, o.quotes[0]?.updatedAt, lastActivity.get(o.id)),
       })),

@@ -27,6 +27,11 @@ export class OpportunitiesController {
     return this.opportunities.list(query, user);
   }
 
+  @Get('pipeline')
+  pipeline(@CurrentUser() user: AuthUser) {
+    return this.opportunities.openPipeline(user);
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.opportunities.get(id, user);
