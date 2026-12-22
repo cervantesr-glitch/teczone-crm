@@ -13,6 +13,7 @@ interface SellerRow {
   closeRate: { won: number; lost: number; pct: number | null };
   margin: { avgPct: number | null; quotesSent: number };
   staleCount: number;
+  pipeline: { openCount: number; openMxn: number; weightedMxn: number; quotedCount: number };
   invoicedPaid: { invoicedMxn: number; paidMxn: number; pct: number | null };
   quoteToPaymentDays: number | null;
   funnel: { leads: number; opportunities: number; quoted: number };
@@ -183,6 +184,38 @@ describe('Productividad por vendedor (e2e)', () => {
     }
     await api().put(`/api/productivity/targets/${sellerId}`).set('Cookie', manager).send({ year, month, amountMxn: null }).expect(200);
     expect(row(await report(manager), sellerId).sales.targetMxn).toBeNull();
+  });
+
+  it('el pipeline usa el subtotal de la última cotización enviada o, sin ella, el monto estimado', async () => {
+    await prisma.user.update({ where: { id: seller2Id }, data: { defaultCompanyId: general } });
+    const account = await prisma.account.create({ data: { name: 'Cliente Dos', ownerId: seller2Id, createdById: seller2Id } });
+    const opp = await prisma.opportunity.create({
+      data: { name: 'Equipo de red', pipeline: 'PYME', stage: 'SOLICITUD', accountId: account.id, ownerId: seller2Id, currency: 'MXN', amount: 50_000, probability: 50, createdById: seller2Id },
+    });
+    const pipeline = async () => row(await report(manager, `?ownerId=${seller2Id}`), seller2Id).pipeline;
+    // Pipeline abierto de Inicio (el ejecutivo solo ve sus oportunidades).
+    const home = async () => (await api().get('/api/opportunities/pipeline').set('Cookie', seller2).expect(200)).body;
+    expect(await pipeline()).toEqual({ openCount: 1, openMxn: 50_000, weightedMxn: 25_000, quotedCount: 0 });
+    expect(await home()).toEqual({ openCount: 1, openMxn: 50_000, quotedCount: 0, byStage: [{ stage: 'SOLICITUD', count: 1, amountMxn: 50_000 }] });
+
+    // Un borrador no cuenta: sigue el monto estimado.
+    const id = (await api().post('/api/quotes').set('Cookie', seller2).send({ opportunityId: opp.id }).expect(201)).body.id as string;
+    await api().put(`/api/quotes/${id}/draft`).set('Cookie', seller2).send(draft()).expect(200);
+    await api().post(`/api/quotes/${id}/submit`).set('Cookie', seller2).expect(200);
+    expect((await pipeline()).openMxn).toBe(50_000);
+
+    await api()
+      .post(`/api/quotes/${id}/send`)
+      .set('Cookie', seller2)
+      .send({ channel: 'CORREO', followUp: { subject: 'Seguimiento', dueAt: inTwoDays() } })
+      .expect(200);
+    expect(await pipeline()).toEqual({ openCount: 1, openMxn: 1000, weightedMxn: 500, quotedCount: 1 });
+    expect(await home()).toMatchObject({ openCount: 1, openMxn: 1000, quotedCount: 1 });
+
+    // Perdida: deja de contar y vuelve el monto estimado.
+    await api().post(`/api/quotes/${id}/outcome`).set('Cookie', seller2).send({ status: 'RECHAZADA', comment: 'Precio' }).expect(200);
+    expect(await pipeline()).toEqual({ openCount: 1, openMxn: 50_000, weightedMxn: 25_000, quotedCount: 0 });
+    expect(await home()).toMatchObject({ openCount: 1, openMxn: 50_000, quotedCount: 0 });
   });
 
   it('rechaza un periodo inválido', async () => {

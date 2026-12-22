@@ -1,6 +1,13 @@
 'use client';
 
-import { STAGE_LABELS, type LeadStatus, type OpportunityStage, type PeriodTotals, type QuoteResultsSummary } from '@teczone/shared';
+import {
+  STAGE_LABELS,
+  type LeadStatus,
+  type OpenPipelineSummary,
+  type OpportunityStage,
+  type PeriodTotals,
+  type QuoteResultsSummary,
+} from '@teczone/shared';
 import {
   AlarmClock,
   ArrowRight,
@@ -34,6 +41,7 @@ interface Dashboard {
   leadSummary?: { byStatus: Partial<Record<LeadStatus, number>>; overdueFirstContact: number; unassigned: number };
   recentLeads?: LeadListItem[];
   opportunities?: List<OpportunityListItem>;
+  pipeline?: OpenPipelineSummary;
   quotesActive?: number;
   quotesPending?: number;
   quoteResults?: QuoteResultsSummary;
@@ -62,15 +70,17 @@ export default function HomePage() {
       leads ? api<Dashboard['leadSummary']>('/leads/summary') : undefined,
       leads ? api<List<LeadListItem>>('/leads?pageSize=5') : undefined,
       opps ? api<List<OpportunityListItem>>('/opportunities?open=true&pageSize=200') : undefined,
+      opps ? api<OpenPipelineSummary>('/opportunities/pipeline') : undefined,
       quotes ? api<List<unknown>>('/quotes?active=true&pageSize=1') : undefined,
       quotes ? api<List<unknown>>('/quotes?status=PENDIENTE_APROBACION&pageSize=1') : undefined,
       quotes ? api<QuoteResultsSummary>('/quotes/summary') : undefined,
     ])
-      .then(([leadSummary, recent, opportunities, active, pending, quoteResults]) =>
+      .then(([leadSummary, recent, opportunities, pipeline, active, pending, quoteResults]) =>
         setData({
           leadSummary,
           recentLeads: recent?.items,
           opportunities,
+          pipeline,
           quotesActive: active?.total,
           quotesPending: pending?.total,
           quoteResults,
@@ -83,8 +93,8 @@ export default function HomePage() {
   const statCount = (canSeeLeads(user) ? 2 : 0) + (canSeeOpportunities(user) ? 1 : 0) + (canSeeQuotes(user) ? 3 : 0);
   const activeLeads = ACTIVE_STATUSES.reduce((n, s) => n + (data?.leadSummary?.byStatus[s] ?? 0), 0);
   const opps = data?.opportunities?.items ?? [];
-  const pipelineMxn = opps.filter((o) => (o.currency ?? 'MXN') === 'MXN').reduce((n, o) => n + Number(o.amount ?? 0), 0);
-  const pipelineUsd = opps.filter((o) => o.currency === 'USD').reduce((n, o) => n + Number(o.amount ?? 0), 0);
+  // Monto por oportunidad: subtotal sin IVA de su última cotización enviada o, sin ella, el monto estimado (en MXN).
+  const pipeline = data?.pipeline;
   const overdueActions = opps.filter((o) => o.nextAction && new Date(o.nextAction.dueAt) < new Date()).length;
   const upcoming = [...opps]
     .filter((o) => o.expectedCloseDate)
@@ -161,15 +171,11 @@ export default function HomePage() {
         {canSeeOpportunities(user) && (
           <StatCard
             label="Pipeline abierto"
-            value={data ? formatMoney(pipelineMxn, 'MXN') : '…'}
+            value={pipeline ? formatMoney(pipeline.openMxn, 'MXN') : '…'}
             icon={Wallet}
             tone="good"
             href="/oportunidades"
-            hint={
-              data
-                ? `${data.opportunities?.total ?? 0} oportunidades${pipelineUsd ? ` · ${formatMoney(pipelineUsd, 'USD')}` : ''}`
-                : undefined
-            }
+            hint={pipeline ? `${pipeline.openCount} oportunidades · ${pipeline.quotedCount} con cotización enviada` : undefined}
           />
         )}
         {canSeeQuotes(user) && (
@@ -197,7 +203,7 @@ export default function HomePage() {
       <div className="grid gap-4 lg:grid-cols-5">
         {canSeeOpportunities(user) && (
           <Card title="Pipeline por etapa" className="lg:col-span-3" actions={<SeeAll href="/oportunidades" />}>
-            {data ? <StageBars items={opps} /> : <BarsSkeleton />}
+            {pipeline ? <StageBars summary={pipeline} /> : <BarsSkeleton />}
             {overdueActions > 0 && (
               <p className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 <CalendarClock className="size-4" aria-hidden />
@@ -280,15 +286,8 @@ function SeeAll({ href }: { href: string }) {
 }
 
 // Monto abierto por etapa en barras horizontales (una sola serie, un solo tono).
-function StageBars({ items }: { items: OpportunityListItem[] }) {
-  const byStage = new Map<OpportunityStage, { count: number; amount: number }>();
-  for (const o of items) {
-    const row = byStage.get(o.stage) ?? { count: 0, amount: 0 };
-    row.count += 1;
-    if ((o.currency ?? 'MXN') === 'MXN') row.amount += Number(o.amount ?? 0);
-    byStage.set(o.stage, row);
-  }
-  const rows = [...byStage.entries()].sort((a, b) => b[1].amount - a[1].amount);
+function StageBars({ summary }: { summary: OpenPipelineSummary }) {
+  const rows = summary.byStage.map((r) => [r.stage as OpportunityStage, { count: r.count, amount: r.amountMxn }] as const);
   const max = Math.max(1, ...rows.map(([, r]) => r.amount));
   if (!rows.length) {
     return (

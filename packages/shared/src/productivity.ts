@@ -13,7 +13,10 @@ import { mxMonthStart, todayMx } from './dates';
 // - Margen promedio: margen de la última versión enviada de las cotizaciones enviadas en el periodo.
 // - Ciclo de venta: días desde que llegó el lead (o se creó la oportunidad, si no vino de un lead)
 //   hasta que se ganó la oportunidad, de las ganadas en el periodo.
-// - Pipeline ponderado: oportunidades abiertas hoy, monto en MXN × probabilidad.
+// - Pipeline ponderado: oportunidades abiertas hoy, monto en MXN × probabilidad. El monto es el subtotal
+//   sin IVA de la última cotización enviada de la oportunidad (la versión emitida más reciente, convertida
+//   con su propio tipo de cambio); no cuentan las cotizaciones Perdidas ni eliminadas, y una Vencida sí
+//   cuenta mientras no se envíe otra. Sin cotización enviada se usa el monto estimado de la oportunidad.
 // - Estancada: oportunidad abierta sin movimiento (cambio, actividad o cotización) en 7 días o más.
 // - Conversión: de los leads recibidos en el periodo, cuántos se convirtieron en oportunidad y
 //   cuántas de esas oportunidades ya tienen cotización.
@@ -113,12 +116,63 @@ export function periodTarget(targets: TargetRow[], userId: string, months: YearM
   return values.length ? round2(values.reduce((s, v) => s + v, 0)) : null;
 }
 
+// Versión emitida (enviada al cliente) de una cotización de la oportunidad.
+export interface SentVersionRow {
+  quoteStatus: string;
+  issuedAt: Date;
+  subtotalMxn: number;
+}
+
+// Cotizaciones cuyo monto ya no representa la oferta vigente.
+export const PIPELINE_EXCLUDED_QUOTE_STATUSES = ['RECHAZADA'] as const;
+
+// Monto de una oportunidad abierta en el pipeline: subtotal de su última cotización enviada o,
+// si no tiene, el monto estimado.
+export function pipelineAmount(
+  estimatedMxn: number,
+  sentVersions: SentVersionRow[],
+): { amountMxn: number; fromQuote: boolean } {
+  let last: SentVersionRow | null = null;
+  for (const v of sentVersions) {
+    if ((PIPELINE_EXCLUDED_QUOTE_STATUSES as readonly string[]).includes(v.quoteStatus)) continue;
+    if (!last || v.issuedAt.getTime() > last.issuedAt.getTime()) last = v;
+  }
+  return last ? { amountMxn: round2(last.subtotalMxn), fromQuote: true } : { amountMxn: round2(estimatedMxn), fromQuote: false };
+}
+
+// Pipeline abierto de la pantalla de Inicio (GET /opportunities/pipeline): mismo monto que el tablero,
+// sin ponderar, en MXN.
+export interface OpenPipelineSummary {
+  openCount: number;
+  openMxn: number;
+  quotedCount: number;
+  byStage: { stage: string; count: number; amountMxn: number }[];
+}
+
+export function summarizeOpenPipeline(rows: { stage: string; amountMxn: number; fromQuote: boolean }[]): OpenPipelineSummary {
+  const byStage = new Map<string, { stage: string; count: number; amountMxn: number }>();
+  for (const r of rows) {
+    const row = byStage.get(r.stage) ?? { stage: r.stage, count: 0, amountMxn: 0 };
+    row.count += 1;
+    row.amountMxn = round2(row.amountMxn + r.amountMxn);
+    byStage.set(r.stage, row);
+  }
+  return {
+    openCount: rows.length,
+    openMxn: round2(rows.reduce((s, r) => s + r.amountMxn, 0)),
+    quotedCount: rows.filter((r) => r.fromQuote).length,
+    byStage: [...byStage.values()].sort((a, b) => b.amountMxn - a.amountMxn),
+  };
+}
+
 export interface OpenOpportunityRow {
   id: string;
   name: string;
   accountName: string;
   ownerId: string;
   amountMxn: number;
+  // true: el monto viene de la última cotización enviada; false: del monto estimado.
+  fromQuote: boolean;
   probability: number;
   lastMovementAt: Date;
 }
@@ -143,7 +197,7 @@ export interface ProductivityKpis {
   closeRate: { won: number; lost: number; pct: number | null };
   margin: { avgPct: number | null; quotesSent: number };
   salesCycleDays: number | null;
-  pipeline: { openCount: number; openMxn: number; weightedMxn: number };
+  pipeline: { openCount: number; openMxn: number; weightedMxn: number; quotedCount: number };
   staleCount: number;
   funnel: { leads: number; opportunities: number; quoted: number; leadToOpportunityPct: number | null; opportunityToQuotePct: number | null };
   invoicedPaid: { invoicedCount: number; invoicedMxn: number; paidCount: number; paidMxn: number; pct: number | null };
@@ -160,6 +214,7 @@ export interface StaleOpportunity {
   accountName: string;
   owner: { id: string; name: string };
   amountMxn: number;
+  fromQuote: boolean;
   lastMovementAt: Date;
   idleDays: number;
 }
@@ -216,6 +271,7 @@ function kpis(input: ProductivityInput, match: (ownerId: string | null) => boole
       openCount: open.length,
       openMxn: sum(open.map((r) => r.amountMxn)),
       weightedMxn: sum(open.map((r) => (r.amountMxn * r.probability) / 100)),
+      quotedCount: open.filter((r) => r.fromQuote).length,
     },
     staleCount: open.filter((r) => idleDays(r.lastMovementAt, input.now) >= STALE_OPPORTUNITY_DAYS).length,
     funnel: {
@@ -255,6 +311,7 @@ export function computeProductivity(input: ProductivityInput): ProductivityResul
       accountName: o.accountName,
       owner: { id: o.ownerId, name: names.get(o.ownerId) ?? '—' },
       amountMxn: o.amountMxn,
+      fromQuote: o.fromQuote,
       lastMovementAt: o.lastMovementAt,
       idleDays: idleDays(o.lastMovementAt, input.now),
     }))
